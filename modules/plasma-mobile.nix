@@ -63,6 +63,7 @@ in
 
     environment.systemPackages = with pkgs; [
       xkeyboard_config # Keyboard layouts (greeter "???" without it)
+      mesa-demos # eglinfo/glxinfo: verify freedreno vs llvmpipe
     ] ++ (with pkgs.kdePackages; [
       angelfish        # Web browser
       plasma-dialer    # Phone calls
@@ -142,12 +143,12 @@ in
     # (/sys/module/firmware_class/parameters/path), which serves everything
     # including the Adreno blobs -- a /lib symlink would only duplicate it.
 
-    # Software rendering fallback. The GPU initializes (renderD128 live,
-    # kwin submits work) but the zap shader never loads, and kwin
-    # submissions have hung the GPU at least once (hangcheck recover).
-    # Until the GPU is trustworthy, prefer llvmpipe where the stack
-    # honors this. NOTE: kwin still opens renderD128 regardless.
-    environment.variables.LIBGL_ALWAYS_SOFTWARE = "true";
+    # GPU rendering. Verified on-device: the kernel side initializes
+    # (gpu-initialized:1, revision 619, fences retire) and the zap
+    # shader loads silently from the firmware path -- the earlier
+    # "never loads" reading was wrong. Mesa ships msm_dri.so, so let
+    # kwin use freedreno. If the GPU ever hangs, set
+    # LIBGL_ALWAYS_SOFTWARE=true here to fall back to llvmpipe.
 
     hardware.sensor.iio.enable = true;
 
