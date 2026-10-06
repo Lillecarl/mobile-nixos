@@ -39,6 +39,7 @@ in
         bluez-qt # org.kde.bluezqt
         plasma-nm # org.kde.plasma.networkmanagement
         powerdevil # org.kde.plasma.private.batterymonitor
+        bluedevil # org.kde.bluedevil.*, org.kde.plasma.private.bluetooth
       ];
     in
     {
