@@ -140,6 +140,14 @@ in
       (p: "${p}/lib/qt-6/qml")
       qmlPackages;
 
+    # alsa-lib's compiled-in ucm2 dir points at its own store path, so
+    # board profiles merged into the system path (e.g. Fairphone/fp4
+    # from the device port) are invisible: `alsaucm listcards` is
+    # empty and PipeWire falls back to Dummy Output. Point it at the
+    # merged tree. (/run/current-system is stable across switches.)
+    environment.sessionVariables.ALSA_CONFIG_UCM2 =
+      "/run/current-system/sw/share/alsa/ucm2";
+
     # NOTE: no /lib/firmware symlink here. The kernel loader's search path
     # already points at the merged firmware store dir
     # (/sys/module/firmware_class/parameters/path), which serves everything

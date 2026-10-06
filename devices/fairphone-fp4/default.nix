@@ -89,4 +89,21 @@
     mass_storage = "mass_storage.0";
     rndis = "rndis.usb0";
   };
+
+  # Board UCM (vendored from Nura, see ./ucm/): routes MultiMedia1 at
+  # the QUIN MI2S RX mixer. The conf.d alias matches this card
+  # (driver sm7225, longname "Fairphone 4"). Generic database + tools
+  # alongside so WirePlumber/alsa-lib resolve verbs and amixer works.
+  environment.systemPackages = with pkgs; [
+    alsa-ucm-conf
+    (runCommand "fairphone-fp4-ucm" {} ''
+      mkdir -p $out/share/alsa/ucm2/Fairphone/fp4
+      mkdir -p "$out/share/alsa/ucm2/conf.d/sm7225"
+      # NOTE: ./ucm store names carry a hash prefix; rename so
+      # the UCM File reference and conf.d alias resolve.
+      cp ${./ucm/fp4.conf} $out/share/alsa/ucm2/Fairphone/fp4/fp4.conf
+      cp ${./ucm/HiFi.conf} $out/share/alsa/ucm2/Fairphone/fp4/HiFi.conf
+      ln -s ../../Fairphone/fp4/fp4.conf "$out/share/alsa/ucm2/conf.d/sm7225/Fairphone 4.conf"
+    '')
+  ];
 }

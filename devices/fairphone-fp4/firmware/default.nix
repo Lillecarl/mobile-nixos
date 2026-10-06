@@ -60,6 +60,13 @@ stdenv.mkDerivation {
     install -Dm644 $src/aw882xx_monitor.bin -t $fw/postmarketos/
     install -Dm644 $src/aw882xx_spk_reg_l.bin -t $fw/postmarketos/
     install -Dm644 $src/aw882xx_spk_reg_r.bin -t $fw/postmarketos/
+    # The aw882xx driver requests these by bare name at the firmware
+    # root (awinic_monitor.c AW_MONITOR_FILE, aw882xx_cfg_name +
+    # channel suffix); the postmarketos/ copies alone never load
+    # (dmesg: Direct firmware load for aw882xx_monitor.bin failed).
+    install -Dm644 $src/aw882xx_monitor.bin -t $fw/
+    install -Dm644 $src/aw882xx_spk_reg_l.bin -t $fw/
+    install -Dm644 $src/aw882xx_spk_reg_r.bin -t $fw/
 
     install -Dm644 $src/apbtfw11.tlv -t $fw/qca/
     install -Dm644 $src/apnv11.bin -t $fw/qca/
