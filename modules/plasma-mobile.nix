@@ -159,6 +159,11 @@ in
     services.pipewire.enable = lib.mkDefault true;
     services.pulseaudio.enable = lib.mkDefault false;
     powerManagement.enable = true;
+    # Battery status: PowerDevil reads capacity over D-Bus from UPower,
+    # which enumerates /sys/class/power_supply (qcom_qg + pm7250b-charger
+    # on qcom phones). Without this the kernel exposes everything and
+    # Plasma still shows no battery.
+    services.upower.enable = true;
     services.libinput.enable = true;
 
     assertions = [
