@@ -23,6 +23,16 @@
   # The device firmware ships OEM blobs.
   nixpkgs.config.allowUnfree = true;
 
+  # The sm6350 kernel selects ARCH_HAS_PREEMPT_LAZY, which makes
+  # PREEMPT_VOLUNTARY unselectable. LAZY is the modern default preemption
+  # model, finer-grained than voluntary.
+  mobile.kernel.structuredConfig = [
+    (helpers: with helpers; {
+      PREEMPT_VOLUNTARY = no;
+      PREEMPT_LAZY = yes;
+    })
+  ];
+
   mobile.boot.stage-1 = {
     compression = "xz";
     kernel.package = (pkgs.callPackage ./kernel { });

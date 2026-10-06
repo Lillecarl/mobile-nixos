@@ -14,10 +14,10 @@ mobile-nixos.kernel-builder {
     owner = "sm6350-mainline";
     repo = "linux";
     rev = "v7.2.0-sm6350";
-    # Tree hash replicated from a git checkout (codeload serves `git
-    # archive` output; the repo carries no export attributes, so the trees
-    # match). A wrong hash fails fast here with the correct `got:` value.
-    hash = "sha256-1jB2uhzA2Lc1H3tEu7H74KnpVfAU2NDYJp62txq49PE=";
+    # Pinned from the builder's own fetch (`got:`). Replicated locally from
+    # a git checkout first, but macOS case-insensitive /tmp folded ~6k
+    # files, so the authoritative value is the builder's.
+    hash = "sha256-pgVa9vgAe/PmXAPUcBQGfCtG+k/dZpcm3UDbH8rOTeg=";
   };
 
   # Pristine copy of Nura's config-postmarketos-qcom-sm6350.aarch64.
