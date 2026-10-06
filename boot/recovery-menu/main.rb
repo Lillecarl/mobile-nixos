@@ -186,15 +186,35 @@ end
 # With a countdown file (written by stage-1 when the boot menu timeout
 # is set), land straight in the generations list and auto-boot the
 # default generation unless the user interrupts.
-if File.exist?(COUNTDOWN_FILE) && (countdown = File.read(COUNTDOWN_FILE).to_i) > 0
-  window = BootGUI::GenerationsWindow.instance
-  window.present
-  window.start_countdown(countdown)
-  LVGUI.main_loop do
-    break if window.countdown_tick()
+#
+# The countdown must never kill the boot: on any error, record it for
+# later (/run survives into stage-2) and fall back to the manual menu.
+def record_countdown_error(e)
+  File.open("/run/boot/countdown-error", "w") do |file|
+    file.write("#{e.inspect}\n#{(e.backtrace || []).join("\n")}\n")
   end
-  # Interrupted: fall through to the manual menu loop below.
-else
+end
+
+begin
+  if File.exist?(COUNTDOWN_FILE) && (countdown = File.read(COUNTDOWN_FILE).to_i) > 0
+    window = BootGUI::GenerationsWindow.instance
+    window.present
+    window.start_countdown(countdown)
+    LVGUI.main_loop do
+      begin
+        break if window.countdown_tick()
+      rescue => e
+        record_countdown_error(e)
+        break
+      end
+    end
+    # Interrupted or failed: fall through to the manual menu loop below.
+  else
+    BootGUI::MainWindow.instance.present
+  end
+rescue => e
+  record_countdown_error(e)
+  # Make sure *something* interactive is up.
   BootGUI::MainWindow.instance.present
 end
 
