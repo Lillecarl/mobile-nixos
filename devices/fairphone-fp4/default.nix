@@ -1,6 +1,8 @@
 { config, lib, pkgs, ... }:
 
 {
+  imports = [ ./modem.nix ];
+
   mobile.device.name = "fairphone-fp4";
   mobile.device.identity = {
     name = "Fairphone 4";
