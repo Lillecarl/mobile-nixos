@@ -51,22 +51,6 @@ module BootGUI
       @header_bar = MobileNixOS::EnhancedHeaderBar.new(@screen)
       @header_bar.set_label("Recovery")
     end
-  end
-
-  # Shows the list of generations to boot into.
-  class GenerationsWindow < LVGUI::BaseWindow
-    include LVGUI::BaseUIElements
-    include LVGUI::ButtonPalette
-    include LVGUI::Window::WithBackButton
-    goes_back_to ->() { MainWindow.instance }
-
-    def update_switch_label()
-      if use_generation_kernel?
-        @use_generation_kernel.set_description("Use kexec with the generation kernel")
-      else
-        @use_generation_kernel.set_description("Continue directly to stage-2")
-      end
-    end
 
     # Starts the auto-boot countdown: the default generation boots when
     # it expires. Any button press (flagged by the UI) or held key
@@ -81,8 +65,7 @@ module BootGUI
       @countdown_label.set_width(@container.get_width_fit)
       @countdown_label.set_text("")
 
-      # Window setup itself fires UI events (e.g. the kernel toggle
-      # being set to its initial state). Those are not the user.
+      # Window setup itself fires UI events. Those are not the user.
       $boot_menu_interrupted = false
     end
 
@@ -112,19 +95,36 @@ module BootGUI
       false
     end
 
-    # Boots the default generation: the same choice the "$default"
-    # button makes, and what a silent boot would have booted.
+    # Boots the default generation: what a silent boot would have
+    # booted. (In stage-0, with the generation kernel, like the
+    # generations list defaults to.)
     def choose_default()
       File.open("/run/boot/choice", "w") do |file|
         file.write({
           generation: "$default",
-          use_generation_kernel: use_generation_kernel?,
+          use_generation_kernel: STAGE == 0,
         }.to_json())
       end
 
       # Put back the console on the framebuffer
       VTConsole.map_console(1)
       exit 0
+    end
+  end
+
+  # Shows the list of generations to boot into.
+  class GenerationsWindow < LVGUI::BaseWindow
+    include LVGUI::BaseUIElements
+    include LVGUI::ButtonPalette
+    include LVGUI::Window::WithBackButton
+    goes_back_to ->() { MainWindow.instance }
+
+    def update_switch_label()
+      if use_generation_kernel?
+        @use_generation_kernel.set_description("Use kexec with the generation kernel")
+      else
+        @use_generation_kernel.set_description("Continue directly to stage-2")
+      end
     end
 
     def use_generation_kernel?()
@@ -188,9 +188,11 @@ end
 
 # We need to start somewhere...
 # With a countdown file (written by stage-1 when the boot menu timeout
-# is set), land straight in the generations list and auto-boot the
-# default generation unless the user interrupts.
-#
+# is set), the main screen counts down and auto-boots the default
+# generation unless the user interrupts.
+window = BootGUI::MainWindow.instance
+window.present
+
 # The countdown must never kill the boot: on any error, record it for
 # later (/run survives into stage-2) and fall back to the manual menu.
 def record_countdown_error(e)
@@ -201,8 +203,6 @@ end
 
 begin
   if File.exist?(COUNTDOWN_FILE) && (countdown = File.read(COUNTDOWN_FILE).to_i) > 0
-    window = BootGUI::GenerationsWindow.instance
-    window.present
     window.start_countdown(countdown)
     LVGUI.main_loop do
       begin
@@ -213,8 +213,6 @@ begin
       end
     end
     # Interrupted or failed: fall through to the manual menu loop below.
-  else
-    BootGUI::MainWindow.instance.present
   end
 rescue => e
   record_countdown_error(e)
