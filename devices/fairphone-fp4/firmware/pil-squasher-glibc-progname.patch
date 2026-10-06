@@ -1,0 +1,11 @@
+--- a/pil-squasher.c
++++ b/pil-squasher.c
+@@ -20,9 +20,7 @@
+ static void usage(void)
+ {
+-	extern const char *__progname;
+-
+-	fprintf(stderr, "%s: <mbn output> <mdt header>\n", __progname);
++	fprintf(stderr, "pil-squasher: <mbn output> <mdt header>\n");
+ 	exit(1);
+ }

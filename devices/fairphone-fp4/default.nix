@@ -1,0 +1,80 @@
+{ config, lib, pkgs, ... }:
+
+{
+  mobile.device.name = "fairphone-fp4";
+  mobile.device.identity = {
+    name = "Fairphone 4";
+    manufacturer = "Fairphone";
+  };
+  # New, untested port derived from Nura (postmarketOS).
+  mobile.device.supportLevel = "best-effort";
+
+  mobile.hardware = {
+    soc = "qualcomm-sm7225";
+    # The FP4 ships in 6 GiB and 8 GiB variants; one build boots both.
+    ram = 1024 * 6;
+    screen = {
+      width = 1080; height = 2340;
+    };
+  };
+
+  mobile.device.firmware = pkgs.callPackage ./firmware {};
+
+  # The device firmware ships OEM blobs.
+  nixpkgs.config.allowUnfree = true;
+
+  mobile.boot.stage-1 = {
+    compression = "xz";
+    kernel.package = (pkgs.callPackage ./kernel { });
+    # Nura loads these from its initramfs (`modules-initfs`).
+    kernel.modules = [
+      "msm"
+      "panel-himax-hx83112a"
+    ];
+    # Note: on devices it's highly likely no firmware is required during stage-1.
+    # DRM *should* work fine without firmware.
+    # Modems and such will pick them back up in stage-2.
+    firmware = [
+      (pkgs.runCommand "initrd-firmware" {} ''
+        mkdir -p $out/lib/firmware
+        cp -vrf ${config.mobile.device.firmware}/lib/firmware/* $out/lib/firmware/
+        chmod -R +w $out
+        # Big files, fill and break stage-1
+        rm -v $out/lib/firmware/qcom/sm7225/fairphone4/modem.mbn
+        rm -vrf $out/lib/firmware/qcom/sm7225/fairphone4/modem_pr
+      '')
+    ];
+  };
+
+  hardware.enableRedistributableFirmware = true;
+
+  mobile.system.type = "android";
+  mobile.system.android = {
+    # Verified on-device: A/B slots, was on slot b when unlocked.
+    ab_partitions = true;
+    device_name = "FP4";
+    # From Nura's `deviceinfo` for fairphone-fp4.
+    bootimg.flash = {
+      offset_base = "0x00000000";
+      offset_kernel = "0x00008000";
+      offset_ramdisk = "0x01000000";
+      offset_second = "0x00000000";
+      offset_tags = "0x00000100";
+      pagesize = "4096";
+    };
+    appendDTB = [
+      "dtbs/qcom/sm7225-fairphone-fp4.dtb"
+    ];
+  };
+
+  mobile.usb.mode = "gadgetfs";
+  # The identifiers used here serve as a compatible well-known identifier.
+  mobile.usb.idVendor = lib.mkDefault "18D1"; # Google
+  mobile.usb.idProduct = lib.mkDefault "D001"; # "Nexus 4"
+
+  mobile.usb.gadgetfs.functions = {
+    adb = "ffs.adb";
+    mass_storage = "mass_storage.0";
+    rndis = "rndis.usb0";
+  };
+}

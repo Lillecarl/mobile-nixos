@@ -1,0 +1,71 @@
+= Fairphone Fairphone 4
+include::_support/common.inc[]
+
+Untested port derived from Nura (postmarketOS) `device-fairphone-fp4`
+and the `sm6350-mainline` kernel fork. References:
+
+* https://github.com/sm6350-mainline/linux
+* Nura pmaports: `device/community/device-fairphone-fp4`,
+  `device/community/linux-postmarketos-qcom-sm6350`,
+  `device/community/firmware-fairphone-fp4`
+
+== Device-specific notes
+
+=== Bootloader unlock
+
+No unlock code is needed on current Fairphone software (codes are now
+only required for the Fairphone 5). Verified 2026-10-06 on this device:
+
+```
+$ fastboot flashing get_unlock_ability
+(bootloader) get_unlock_ability: 1
+$ fastboot flashing unlock          # wipes, confirm on-device
+$ fastboot flashing unlock_critical # wipes, confirm on-device
+```
+
+Each command wipes the phone and needs Volume/Power confirmation on
+the phone screen.
+
+=== Prepare for mainline
+
+[NOTE]
+====
+This assumes the phone will only run mainline images.
+====
+
+Erase the `dtbo` partitions for both slots, otherwise the bootloader
+DTBO fights the appended mainline DTB:
+
+```
+ $ fastboot erase dtbo_a
+ $ fastboot erase dtbo_b
+```
+
+=== First boot test
+
+Do not flash yet. Boot the stage-1 image directly:
+
+```
+ $ nix-build examples/hello --argstr device fairphone-fp4 -A outputs.default
+ $ fastboot boot result/boot.img
+```
+
+`fastboot boot` leaves the installed Android untouched.
+
+=== Expected hardware support (from Nura)
+
+Working: display, touchscreen, GPU, WiFi, USB, storage/SD, buttons.
+Unstable: WiFi drops after a while. Modem/mobile data, microphone,
+camera, NFC and charging/fuel-gauge are broken or WIP upstream.
+
+=== Porting notes
+
+* Kernel config is a pristine copy of Nura's
+  `config-postmarketos-qcom-sm6350.aarch64`. Run
+  `bin/kernel-normalize-config fairphone-fp4` once it builds.
+* Nura builds the kernel with LLVM; Mobile NixOS builds with GCC.
+  If the build fails on warnings, set `enableRemovingWerror = true`
+  in `kernel/default.nix`.
+* `src` tree hashes were replicated from git checkouts (codeload serves
+  `git archive` output and the repos carry no export attributes). A wrong
+  hash fails fast at fetch time with the correct value.
