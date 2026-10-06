@@ -22,6 +22,8 @@ class LVGUI::BackButton < LVGUI::Button
     self.event_handler = ->(event) do
       case event
       when LVGL::EVENT::CLICKED
+        # Cancels a boot menu auto-boot countdown, if one runs.
+        $boot_menu_interrupted = true
         location.present()
       end
     end

@@ -332,9 +332,22 @@ class Tasks::SwitchRoot < SingletonTask
     System.failure("INIT_NOT_FOUND", "Stage-2 init not found", "Could not find init path for stage-2", color: "FF00FF")
   end
 
+  # Boot menu countdown, in seconds. 0 disables the menu: boot the
+  # default generation silently (upstream behavior).
+  def boot_menu_timeout()
+    boot = Configuration["boot"] || {}
+    (boot["bootMenuTimeout"] || 0).to_i
+  end
+
   # Pauses the boot to allow the user to select a generation.
-  def choose_generation()
+  # With a timeout, the selection applet auto-boots the default
+  # generation unless the user interrupts it.
+  def choose_generation(timeout = nil)
     generate_selection()
+
+    if timeout && timeout > 0
+      File.write("/run/boot/countdown", timeout.to_s)
+    end
 
     # Synchronuously (pause the init code) show the selection applet.
     System.run(LOADER, "/applets/boot-selection.mrb")
@@ -358,6 +371,9 @@ class Tasks::SwitchRoot < SingletonTask
     if Hal::Recovery.wants_recovery?
       Tasks::Splash.instance.quit("Continuing to recovery menu")
       @selected_generation = choose_generation()
+    elsif (timeout = boot_menu_timeout()) > 0
+      Tasks::Splash.instance.quit("Continuing to boot menu")
+      @selected_generation = choose_generation(timeout)
     else
       @selected_generation = NixOSGeneration.new(default_selection_path())
       if will_kexec?()

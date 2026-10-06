@@ -26,6 +26,7 @@
   ./hardware.nix
   ./initrd-base.nix
   ./initrd-boot-gui.nix
+  ./initrd-bootmenu.nix
   ./initrd-fbterm.nix
   ./initrd-fail.nix
   ./initrd-firmware.nix

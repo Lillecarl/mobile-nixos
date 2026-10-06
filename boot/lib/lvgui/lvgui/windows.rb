@@ -11,6 +11,8 @@ module LVGUI
         btn.event_handler = ->(event) do
           case event
           when LVGL::EVENT::CLICKED
+            # Cancels a boot menu auto-boot countdown, if one runs.
+            $boot_menu_interrupted = true
             if btn.enabled?()
               yield
             end
@@ -64,6 +66,8 @@ module LVGUI
         switch.event_handler = ->(event) do
           case event
           when LVGL::EVENT::VALUE_CHANGED
+            # Cancels a boot menu auto-boot countdown, if one runs.
+            $boot_menu_interrupted = true
             yield(switch.get_state())
           end
         end
