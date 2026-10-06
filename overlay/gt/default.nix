@@ -17,6 +17,10 @@ stdenv.mkDerivation rec {
     libconfig
     libusbgx
   ];
+  # Upstream's cmake_minimum_required predates CMake 4 support range.
+  cmakeFlags = [
+    "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+  ];
   sourceRoot = "${src.name}/source";
   src = fetchFromGitHub {
     owner = "linux-usb-gadgets";
