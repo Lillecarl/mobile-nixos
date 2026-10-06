@@ -495,6 +495,13 @@ stdenv.mkDerivation (inputArgs // {
     rm -vf "$out/lib/modules/${modDirVersion}/build"
     rm -vf "$out/lib/modules/${modDirVersion}/source"
 
+  '' + optionalString isModular ''
+    # modules_install should have produced these, but without them
+    # modprobe and udev autoloading are dead (no modules.dep/alias).
+    # Belt and suspenders: always leave a usable module tree behind.
+    echo ":: Running depmod"
+    ${buildPackages.kmod}/bin/depmod -b "$out" "${modDirVersion}"
+
   '' + optionalString buildDTBs ''
     echo ":: Installing DTBs"
     mkdir -p $out/dtbs/

@@ -27,7 +27,21 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
+  config = lib.mkIf cfg.enable (
+    let
+      # Packages whose QML modules the mobile shell needs at runtime.
+      # plasmashell is wrapped with plasma-workspace's QML paths only,
+      # so anything else must be exposed via QML_IMPORT_PATH (folio dies
+      # with "module X is not installed" otherwise).
+      qmlPackages = with pkgs.kdePackages; [
+        plasma-mobile # org.kde.plasma.private.mobileshell.*
+        plasma-pa # org.kde.plasma.private.volume
+        bluez-qt # org.kde.bluezqt
+        plasma-nm # org.kde.plasma.networkmanagement
+        powerdevil # org.kde.plasma.private.batterymonitor
+      ];
+    in
+    {
     mobile.beautification = {
       silentBoot = lib.mkDefault true;
       splash = lib.mkDefault true;
@@ -50,11 +64,6 @@ in
     environment.systemPackages = with pkgs; [
       xkeyboard_config # Keyboard layouts (greeter "???" without it)
     ] ++ (with pkgs.kdePackages; [
-      # The mobile shell itself. sessionPackages alone does not put its
-      # data dirs on the system path (no wayland-sessions/ in sw/share),
-      # so without this plasmashell finds no "org.kde.plasma.mobileshell".
-      plasma-mobile
-
       angelfish        # Web browser
       plasma-dialer    # Phone calls
       plasma-phonebook # Contacts
@@ -87,11 +96,6 @@ in
       qtwayland
       qtsvg
 
-      # Volume UI + QML backend. The mobile shell's AudioInfo imports
-      # org.kde.plasma.private.volume, which lives here; without it the
-      # folio homescreen fails to load.
-      plasma-pa
-
       # Platform integration: without these, QKdeTheme mishandles theme
       # init and kwin segfaults in QStyleHintsPrivate::update.
       plasma-integration
@@ -99,7 +103,7 @@ in
       qqc2-breeze-style
       qqc2-desktop-style
       ocean-sound-theme
-    ]);
+    ]) ++ qmlPackages;
 
     # environment.pathsToLink is a finite allowlist without any Plasma
     # entries. Stock plasma6 links all of /share (+/libexec for drkonqi);
@@ -125,11 +129,13 @@ in
       "${pkgs.xkeyboard_config}/share/X11/xkb";
 
     # plasmashell is wrapped at build time with plasma-workspace's QML
-    # paths only, so the mobile shell's private modules
-    # (org.kde.plasma.private.mobileshell.*) are invisible to it.
+    # paths only. Point the QML engine at every package shipping shell
+    # QML modules (folio dies with "module X is not installed" otherwise).
     # QML_IMPORT_PATH is honored by the QML engine at runtime.
-    environment.sessionVariables.QML_IMPORT_PATH =
-      "${pkgs.kdePackages.plasma-mobile}/lib/qt-6/qml";
+    environment.sessionVariables.QML_IMPORT_PATH = lib.concatMapStringsSep
+      ":"
+      (p: "${p}/lib/qt-6/qml")
+      qmlPackages;
 
     # NOTE: no /lib/firmware symlink here. The kernel loader's search path
     # already points at the merged firmware store dir
@@ -163,5 +169,5 @@ in
         '';
       }
     ];
-  };
+  });
 }
