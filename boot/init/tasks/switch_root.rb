@@ -370,7 +370,14 @@ class Tasks::SwitchRoot < SingletonTask
 
     if Hal::Recovery.wants_recovery?
       Tasks::Splash.instance.quit("Continuing to recovery menu")
-      @selected_generation = choose_generation()
+      # On "boot as recovery" devices the recovery menu *is* the normal
+      # boot path, so the countdown applies here too. An explicitly
+      # interrupted boot (keys held) always gets the manual menu.
+      if !Hal::Recovery.boot_interrupted?() && (timeout = boot_menu_timeout()) > 0
+        @selected_generation = choose_generation(timeout)
+      else
+        @selected_generation = choose_generation()
+      end
     elsif (timeout = boot_menu_timeout()) > 0
       Tasks::Splash.instance.quit("Continuing to boot menu")
       @selected_generation = choose_generation(timeout)
