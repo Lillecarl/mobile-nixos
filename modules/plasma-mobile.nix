@@ -63,6 +63,20 @@ in
       wayland.enable = true;
     };
 
+    # kscreenlocker authenticates against the "kde" PAM service. Stock
+    # plasma6 defines it; without it PAM falls through to pam_warn and
+    # every unlock attempt fails no matter the password. (Same shape as
+    # nixpkgs plasma6.nix; no fprintd/p11 here.)
+    security.pam.services.kde = {
+      allowNullPassword = true;
+      kwallet = {
+        enable = true;
+        package = pkgs.kdePackages.kwallet-pam;
+      };
+      fprintAuth = false;
+      p11Auth = false;
+    };
+
     environment.systemPackages = with pkgs; [
       xkeyboard_config # Keyboard layouts (greeter "???" without it)
       mesa-demos # eglinfo/glxinfo: verify freedreno vs llvmpipe
