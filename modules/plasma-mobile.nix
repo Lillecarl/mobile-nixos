@@ -79,6 +79,7 @@ in
       kwin
       kscreen
       powerdevil
+      bluedevil # Bluetooth KCM, applet backend, kded module
       polkit-kde-agent-1
       breeze
       breeze-icons
