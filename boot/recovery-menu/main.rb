@@ -3,13 +3,6 @@ STAGE = Configuration["stage"]
 SELECTIONS = "/run/boot/selection.json"
 COUNTDOWN_FILE = "/run/boot/countdown"
 
-# Keys that cancel an auto-boot countdown. Recovery keys plus the keys
-# a user fiddling at boot most likely reaches for.
-CANCEL_KEYS = Hal::Recovery::KEYS + [
-  :KEY_ENTER,
-  :KEY_POWER,
-]
-
 # Runs and prints a command. Probably.
 def run(*cmd)
   $stderr.puts " $ " + cmd.join(" ")
@@ -53,11 +46,10 @@ module BootGUI
     end
 
     # Starts the auto-boot countdown: the default generation boots when
-    # it expires. Any button press (flagged by the UI) or held key
-    # cancels it, leaving the menu up for manual selection.
+    # it expires. Selecting any GUI element cancels it, leaving the
+    # menu up for manual selection. Raw input is deliberately ignored.
     def start_countdown(seconds)
       @countdown_deadline = Time.now + seconds
-      @last_key_poll = Time.now - 1
 
       @countdown_label = LVGL::LVLabel.new(@container)
       @countdown_label.set_long_mode(LVGL::LABEL_LONG::BREAK)
@@ -77,20 +69,11 @@ module BootGUI
         return true
       end
 
-      now = Time.now
-      if now - @last_key_poll > 0.25
-        @last_key_poll = now
-        if ::Evdev.keys_held(CANCEL_KEYS)
-          @countdown_label.set_text("")
-          return true
-        end
-      end
-
-      remaining = (@countdown_deadline - now).ceil
+      remaining = (@countdown_deadline - Time.now).ceil
       if remaining <= 0
         choose_default()
       else
-        @countdown_label.set_text("Booting NixOS - Default in #{remaining}s (any key cancels)")
+        @countdown_label.set_text("Booting NixOS - Default in #{remaining}s (select anything to stop)")
       end
       false
     end

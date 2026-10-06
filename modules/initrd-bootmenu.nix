@@ -13,8 +13,8 @@ in
         Show the generation selection menu on every boot, automatically
         booting the default generation after this many seconds.
 
-        Any button press cancels the countdown and leaves the menu up
-        for manual selection. This is for tinkerers who switch
+        Selecting any GUI element stops the countdown and leaves the
+        menu up for manual selection. This is for tinkerers who switch
         generations often; it adds the timeout to every boot.
 
         0 disables the menu: the default generation boots silently
