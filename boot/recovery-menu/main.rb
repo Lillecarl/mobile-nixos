@@ -80,6 +80,10 @@ module BootGUI
       @countdown_label.set_align(LVGL::LABEL_ALIGN::CENTER)
       @countdown_label.set_width(@container.get_width_fit)
       @countdown_label.set_text("")
+
+      # Window setup itself fires UI events (e.g. the kernel toggle
+      # being set to its initial state). Those are not the user.
+      $boot_menu_interrupted = false
     end
 
     # One countdown step. Returns true when the countdown is over:
