@@ -97,7 +97,7 @@ module BootGUI
       now = Time.now
       if now - @last_key_poll > 0.25
         @last_key_poll = now
-        if Evdev.keys_held(CANCEL_KEYS)
+        if ::Evdev.keys_held(CANCEL_KEYS)
           @countdown_label.set_text("")
           return true
         end
