@@ -40,6 +40,7 @@ in
         plasma-nm # org.kde.plasma.networkmanagement
         powerdevil # org.kde.plasma.private.batterymonitor
         bluedevil # org.kde.bluedevil.*, org.kde.plasma.private.bluetooth
+        kirigami-addons # org.kde.kirigamiaddons.* (plasma-camera needs it)
       ];
     in
     {
