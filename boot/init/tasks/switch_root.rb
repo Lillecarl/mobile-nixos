@@ -58,6 +58,23 @@ class Tasks::SwitchRoot < SingletonTask
 
       log("About to kexec...")
 
+      # Remote processors (modem, ADSP, CDSP) keep running across kexec.
+      # The new kernel cannot PIL-auth firmware that is already out of
+      # reset, so offline everything running: the new kernel boots each
+      # remoteproc fresh. No-op when nothing runs (e.g. minimal stage-0).
+      Progress.exec_with_message("Offlining remote processors for kexec") do
+        Dir.glob("/sys/class/remoteproc/remoteproc*/state").each do |state|
+          begin
+            if File.read(state).strip == "running"
+              log("  stopping #{state}")
+              File.write(state, "stop")
+            end
+          rescue => e
+            $logger.warn("Could not offline #{state}: #{e.inspect}")
+          end
+        end
+      end
+
       System.run(
         "kexec", "--load",
         generation_file("kernel"),
