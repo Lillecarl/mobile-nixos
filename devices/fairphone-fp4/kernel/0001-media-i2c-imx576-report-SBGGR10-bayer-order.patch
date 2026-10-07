@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS FP4 port
+Date: Tue, 7 Oct 2026 20:30:00 +0200
+Subject: [PATCH] media: i2c: imx576: report SBGGR10 bayer order
+
+The sensor streams BGGR-ordered data in its only mode, but the
+driver labels it SRGGB10. Debayering as RGGB exchanges red and
+blue wholesale (verified visually: an orange subject renders
+blue, channel-swapped post restores it). No flips are programmed
+anywhere (no 0x0101 writes, no flip controls), so the native
+order is what the sensor sends.
+
+ drivers/media/i2c/imx576.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/media/i2c/imx576.c b/drivers/media/i2c/imx576.c
+--- a/drivers/media/i2c/imx576.c
++++ b/drivers/media/i2c/imx576.c
+@@ -445,7 +445,7 @@ static const struct imx576_mode supported_mode = {
+ 	.pclk = 619200000, // outputPixelClock?
+ 	.link_freq_idx = 0,
+-	.code = MEDIA_BUS_FMT_SRGGB10_1X10,
++	.code = MEDIA_BUS_FMT_SBGGR10_1X10,
+ 	.reg_list = {
+ 		.num_of_regs = ARRAY_SIZE(mode_2880x2156_regs),
+ 		.regs = mode_2880x2156_regs,

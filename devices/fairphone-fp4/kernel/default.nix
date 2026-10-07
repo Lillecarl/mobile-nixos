@@ -31,6 +31,12 @@ mobile-nixos.kernel-builder {
   isModular = true;
   isCompressed = "gz";
 
+  # The front imx576 streams BGGR data but is labeled RGGB (orange
+  # renders blue); correct the label. Verified visually on-device.
+  patches = [
+    ./0001-media-i2c-imx576-report-SBGGR10-bayer-order.patch
+  ];
+
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.
   # If the build trips on new-compiler warnings, set this to true.
   enableRemovingWerror = false;
