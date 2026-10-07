@@ -13,10 +13,15 @@ let
 
   cmdline = concatStringsSep " " config.boot.kernelParams;
 
+  # The boot image always carries the stage-0 initrd. Without stage-0
+  # support it is identical to the stage-1 initrd; with
+  # `mobile.quirks.supportsStage-0` it boots a minimal stage-1 showing
+  # the recovery menu, which kexecs into the generation kernel
+  # (same scheme as the u-boot based systems).
   android-bootimg = pkgs.callPackage ./bootimg.nix rec {
     inherit (config.mobile.system.android) bootimg;
     inherit cmdline;
-    inherit (config.mobile.outputs) initrd;
+    initrd = stage-0.mobile.outputs.initrd;
     name = "mobile-nixos_${device.name}_${bootimg.name}";
     kernel = "${kernelPackage}/${if kernelPackage ? file then kernelPackage.file else kernelPackage.target}";
     inherit (config.mobile.system.android) appendDTB;
@@ -233,6 +238,44 @@ in
         }
       ];
     })
+
+    (lib.mkIf (enabled && config.mobile.quirks.supportsStage-0) (
+      let
+        appendDTB = config.mobile.system.android.appendDTB;
+        resolveDtb = dtb:
+          let s = toString dtb; in
+          if lib.hasPrefix "/" s then s else "${kernelPackage}/${s}";
+        dtbMapping = pkgs.runCommand "dtb-mapping.json" {} ''
+          ${pkgs.mobile-nixos.map-dtbs}/bin/map-dtbs ${lib.escapeShellArgs (map resolveDtb appendDTB)} > $out
+        '';
+      in
+      lib.mkMerge [
+        # The kexec'd kernel needs the board DTB (bootloader fixups get
+        # merged by fdt-forward). This feeds the existing `maybe_dtb`
+        # lookup from the generation's mobile-nixos metadata.
+        (lib.mkIf (appendDTB != null) {
+          system.systemBuilderCommands = ''
+            (
+              PS4=" $ "; set -x
+              mkdir -p $out/mobile-nixos
+              cd $out/mobile-nixos
+              ln -s ${dtbMapping} dtb-mapping.json
+            )
+          '';
+        })
+        {
+          # Tokens from the bootloader cmdline to forward to the kexec'd
+          # kernel, as regexes. The switch_root task always excludes
+          # `init=`, `mobile-nixos.*` and `[s_]kip_initramfs` (recovery
+          # detection depends on the latter's absence).
+          mobile.boot.stage-1.bootConfig.stage-0.forwardCmdline = [
+            "^androidboot\\."
+            "^msm_drm\\."
+            "^WifiMac="
+          ];
+        }
+      ]
+    ))
 
     (lib.mkIf (kernelPackage != null && kernelPackage.isQcdt) {
       mobile.system.android.bootimg.dt = "${kernelPackage}/dt.img";

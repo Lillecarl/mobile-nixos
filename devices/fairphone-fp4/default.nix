@@ -11,6 +11,13 @@
   # New, untested port derived from Nura (postmarketOS).
   mobile.device.supportLevel = "best-effort";
 
+  # The kernel has kexec support, and the boot image carries the stage-0
+  # initrd: the recovery menu can kexec into the generation kernel, so
+  # kernel iteration needs no USB host. The default fdt-forward set
+  # (/memory, serial-number) plus the android cmdline forwarding is
+  # enough; the static DTB already describes the reserved regions.
+  mobile.quirks.supportsStage-0 = true;
+
   mobile.hardware = {
     soc = "qualcomm-sm7225";
     # The FP4 ships in 6 GiB and 8 GiB variants; one build boots both.

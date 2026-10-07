@@ -60,6 +60,24 @@ keys are held, it will instead show the recovery menu.
 * Right control
 * Escape
 
+== Booting into the generation kernel
+
+On devices with `mobile.quirks.supportsStage-0`, the boot image carries a
+minimal stage-0 initrd instead of the regular stage-1. It shows the same
+recovery menu, then `kexec`s into the selected generation's own kernel and
+stage-1 ("Use kexec with the generation kernel", on by default). Kernel
+iteration then needs no reflashing: update the system generations, reboot,
+and the new kernel is picked up automatically.
+
+The kexec'd kernel needs its device tree and the bootloader parameters:
+
+* `mobile-nixos/dtb-mapping.json` in the generation maps the board compatible
+  string to its DTB file; bootloader-provided nodes (e.g. `/memory`) are
+  merged in with `fdt-forward`.
+* `stage-0.forwardCmdline` in the boot config lists cmdline patterns (e.g.
+  `androidboot.*`) forwarded from the bootloader cmdline. `init=`,
+  `mobile-nixos.*` and `[s_]kip_initramfs` are never forwarded.
+
 == Testing the boot GUI
 
 The simulator can be launched using the following commands:

@@ -71,12 +71,34 @@ class Tasks::SwitchRoot < SingletonTask
           "mobile-nixos.kexec=yes",
           "mobile-nixos.generation=#{selected_generation.path}",
           File.read(generation_file("kernel-params")),
+          *forwarded_cmdline(),
         ].join(" ")
       )
       System.exec("kexec", "-e")
       # Execution shouldn't reach here, as `exec` replaces this process with `kexec`.
     ensure
       raise "Failed to kexec into #{selected_generation.path}"
+    end
+
+    # Tokens from the current cmdline to forward to the kexec'd kernel.
+    # The patterns come from `stage-0.forwardCmdline` in the boot config
+    # (e.g. `androidboot.*` on android systems, where drivers need the
+    # bootloader parameters). Tokens we construct ourselves, and
+    # `[s_]kip_initramfs` (recovery detection depends on its absence),
+    # are never forwarded.
+    def forwarded_cmdline()
+      patterns = ((Configuration["stage-0"] || {})["forwardCmdline"] || [])
+        .map { |pattern| Regexp.new(pattern) }
+      return [] if patterns.empty?
+
+      excluded = [/^init=/, /^mobile-nixos\./, /^[s_]kip_initramfs$/]
+      current = File.read("/proc/cmdline").split(/\s+/)
+      forwarded = current.select do |token|
+        patterns.any? { |pattern| pattern.match(token) } &&
+          excluded.none? { |pattern| pattern.match(token) }
+      end
+      log("Forwarding cmdline: #{forwarded.join(" ")}")
+      forwarded
     end
 
     # If the system build exports a DTB file name to load, return the appropriate
