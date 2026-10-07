@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS FP4 port
+Date: Tue, 7 Oct 2026 21:30:00 +0200
+Subject: [PATCH] dma: qcom: gpi: quiesce controller on shutdown
+
+device_shutdown() (reboot, kexec) leaves GPI channels allocated
+and event rings live: this driver has no .shutdown, so a kexec'd
+kernel finds wedged hardware (`EV ALLOCATE completion timeout`)
+and GPI DMA users such as GENI I2C never probe. Stop, reset and
+deallocate every live channel and silence interrupts, mirroring
+the gpi_free_chan_resources hardware steps.
+
+ drivers/dma/qcom/gpi.c | 33 +++++++++++++++++++++++++++++
+ 1 file changed, 33 insertions(+)
+
+diff --git a/drivers/dma/qcom/gpi.c b/drivers/dma/qcom/gpi.c
+--- a/drivers/dma/qcom/gpi.c
++++ b/drivers/dma/qcom/gpi.c
+@@ -2315,7 +2315,40 @@ MODULE_DEVICE_TABLE(of, gpi_of_match);
++/*
++ * Quiesce the controller on shutdown (reboot, kexec): stop, reset and
++ * deallocate every live channel and silence interrupts, so the next
++ * kernel finds clean hardware. Mirrors the gpi_free_chan_resources
++ * hardware steps without freeing memory (abandoned on kexec anyway).
++ */
++static void gpi_shutdown(struct platform_device *pdev)
++{
++	struct gpi_dev *gpi_dev = platform_get_drvdata(pdev);
++	int i, chan;
++
++	for (i = 0; i < gpi_dev->max_gpii; i++) {
++		struct gpii *gpii = &gpi_dev->gpiis[i];
++
++		if (!((1 << i) & gpi_dev->gpii_mask))
++			continue;
++
++		for (chan = 0; chan < MAX_CHANNELS_PER_GPII; chan++) {
++			struct gchan *gchan = &gpii->gchan[chan];
++
++			if (gchan->ch_state == CH_STATE_NOT_ALLOCATED)
++				continue;
++
++			gpi_stop_chan(gchan);
++			gpi_reset_chan(gchan, GPI_CH_CMD_RESET);
++			gpi_reset_chan(gchan, GPI_CH_CMD_DE_ALLOC);
++		}
++
++		gpi_disable_interrupts(gpii);
++	}
++}
++
+ static struct platform_driver gpi_driver = {
+ 	.probe = gpi_probe,
++	.shutdown = gpi_shutdown,
+ 	.driver = {
+ 		.name = KBUILD_MODNAME,
+ 		.of_match_table = gpi_of_match,
+ 	},
+ };

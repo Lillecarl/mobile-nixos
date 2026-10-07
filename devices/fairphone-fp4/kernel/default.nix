@@ -33,8 +33,12 @@ mobile-nixos.kernel-builder {
 
   # The front imx576 streams BGGR data but is labeled RGGB (orange
   # renders blue); correct the label. Verified visually on-device.
+  # The GPI DMA driver has no shutdown hook, wedging the controller
+  # across kexec (touch dies); quiesce it. Both verified by review,
+  # on-device testing pending connectivity.
   patches = [
     ./0001-media-i2c-imx576-report-SBGGR10-bayer-order.patch
+    ./0002-dma-qcom-gpi-quiesce-on-shutdown.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.
