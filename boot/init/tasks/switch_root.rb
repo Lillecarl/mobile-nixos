@@ -75,6 +75,38 @@ class Tasks::SwitchRoot < SingletonTask
         end
       end
 
+      # Touch (and other GENI I2C users) wedge GPI DMA the same way the
+      # modem wedges PIL: live event rings survive kexec and the new
+      # kernel gets `EV ALLOCATE completion timeout`. Unbind I2C touch
+      # clients, then the GENI adapters, so the remove path frees GPI
+      # channels before the jump. Best-effort: never fail the boot
+      # over a stuck unbind.
+      Progress.exec_with_message("Unbinding touch/I2C for kexec") do
+        # I2C touch clients first (children before the adapter).
+        Dir.glob("/sys/bus/i2c/devices/*/driver").each do |link|
+          begin
+            driver = File.readlink(link).split("/").last
+            if driver.match(/himax|fts|goodix|silead|edt-ft|atmel_mxt|synaptics/i)
+              dev = File.basename(File.dirname(link))
+              log("  unbinding touch #{dev} (#{driver})")
+              System.run("timeout", "5", "sh", "-c", "echo #{dev} > /sys/bus/i2c/drivers/#{driver}/unbind")
+            end
+          rescue => e
+            $logger.warn("touch unbind skipped: #{e.inspect}")
+          end
+        end
+        # Then the GENI I2C adapters themselves.
+        Dir.glob("/sys/bus/platform/drivers/geni_i2c/*-*.i2c").each do |devpath|
+          begin
+            dev = File.basename(devpath)
+            log("  unbinding #{dev}")
+            System.run("timeout", "5", "sh", "-c", "echo #{dev} > /sys/bus/platform/drivers/geni_i2c/unbind")
+          rescue => e
+            $logger.warn("geni unbind skipped: #{e.inspect}")
+          end
+        end
+      end
+
       System.run(
         "kexec", "--load",
         generation_file("kernel"),
