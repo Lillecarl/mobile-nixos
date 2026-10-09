@@ -58,6 +58,27 @@ class Tasks::SwitchRoot < SingletonTask
 
       log("About to kexec...")
 
+      # Leave a pre-kexec snapshot on persistent storage (the rootfs
+      # survives everything: kexec, reboot, bootloader). This is the
+      # only log channel that works when the next boot dies before
+      # adb comes up (ramoops does not survive this bootloader).
+      begin
+        FileUtils.mkdir_p(File.join(SYSTEM_MOUNT_POINT, "nix/var/log"))
+        File.write(
+          File.join(SYSTEM_MOUNT_POINT, "nix/var/log/stage-0-pre-kexec.log"),
+          [
+            "timestamp=#{Time.now.to_s}",
+            "uname=#{`uname -a`.strip}",
+            "generation=#{selected_generation.path}",
+            "--- dmesg ---",
+            `dmesg`,
+          ].join("\n")
+        )
+        log("  pre-kexec snapshot saved")
+      rescue => e
+        $logger.warn("pre-kexec snapshot failed: #{e.inspect}")
+      end
+
       # Remote processors (modem, ADSP, CDSP) keep running across kexec.
       # The new kernel cannot PIL-auth firmware that is already out of
       # reset, so offline everything running: the new kernel boots each
