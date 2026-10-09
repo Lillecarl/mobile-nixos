@@ -10,13 +10,13 @@ and GPI DMA users such as GENI I2C never probe. Stop, reset and
 deallocate every live channel and silence interrupts, mirroring
 the gpi_free_chan_resources hardware steps.
 
- drivers/dma/qcom/gpi.c | 37 +++++++++++++++++++++++++++++++++++++
- 1 file changed, 37 insertions(+)
+ drivers/dma/qcom/gpi.c | 43 +++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 43 insertions(+)
 
 diff --git a/drivers/dma/qcom/gpi.c b/drivers/dma/qcom/gpi.c
 --- a/drivers/dma/qcom/gpi.c
 +++ b/drivers/dma/qcom/gpi.c
-@@ -2315,6 +2315,43 @@ MODULE_DEVICE_TABLE(of, gpi_of_match);
+@@ -2315,6 +2315,49 @@ MODULE_DEVICE_TABLE(of, gpi_of_match);
 +/*
 + * Quiesce the controller on shutdown (reboot, kexec): stop, reset and
 + * deallocate every channel and silence interrupts, so the next
@@ -24,9 +24,11 @@ diff --git a/drivers/dma/qcom/gpi.c b/drivers/dma/qcom/gpi.c
 + * GENI clients acquire and release GPI channels per transfer, so at
 + * shutdown time the software state usually already reads
 + * NOT_ALLOCATED while the hardware event rings are still live
-+ * (the `EV ALLOCATE completion timeout` wedge). Mirrors the
-+ * gpi_free_chan_resources hardware steps without freeing memory
-+ * (abandoned on kexec anyway).
++ * (the `EV ALLOCATE completion timeout` wedge). The event ring is a
++ * separate hardware entity (freed only when the last data channel is
++ * released while ACTIVE), so it is reset and deallocated explicitly.
++ * Mirrors the gpi_free_chan_resources hardware steps without freeing
++ * memory (abandoned on kexec anyway).
 + */
 +static void gpi_shutdown(struct platform_device *pdev)
 +{
@@ -48,6 +50,10 @@ diff --git a/drivers/dma/qcom/gpi.c b/drivers/dma/qcom/gpi.c
 +			gpi_reset_chan(gchan, GPI_CH_CMD_RESET);
 +			gpi_reset_chan(gchan, GPI_CH_CMD_DE_ALLOC);
 +		}
++
++		/* reset and deallocate the event ring (separate HW entity) */
++		gpi_send_cmd(gpii, NULL, GPI_EV_CMD_RESET);
++		gpi_send_cmd(gpii, NULL, GPI_EV_CMD_DEALLOC);
 +
 +		gpi_disable_interrupts(gpii);
 +	}
