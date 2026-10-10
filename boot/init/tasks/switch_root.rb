@@ -134,6 +134,11 @@ class Tasks::SwitchRoot < SingletonTask
 
       System.run(
         "kexec", "--load",
+        # kexec-tools uses kexec_file_load by default. On arm64 that
+        # syscall takes no DTB, so --dtb is ignored: the new kernel gets
+        # this kernel's FDT, i.e. the boot.img DTB. `--kexec-syscall`
+        # would honour --dtb, but on the Fairphone 4 its boots come up
+        # without USB or display.
         generation_file("kernel"),
         "--initrd=#{generation_file("initrd")}",
         *[dtb_arg].compact(),
