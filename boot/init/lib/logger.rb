@@ -29,7 +29,51 @@ LOG_LEVEL =
     Logger::INFO
   end
 
-$logger = Logger.new(STDOUT, level: LOG_LEVEL, formatter: TimeOffsetLogger.new)
+# Copies every line to /dev/kmsg, so init's own log reaches dmesg, and
+# through it the journal, ramoops dumps and the stage-0 pre-kexec
+# snapshot. STDOUT alone is only the console, which nothing records.
+class KmsgTee
+  KMSG = "/dev/kmsg"
+
+  def initialize(io)
+    @io = io
+    @kmsg = nil
+    @kmsg_failed = false
+    @unlimited = false
+  end
+
+  def write(message)
+    @io.write(message)
+    write_kmsg(message)
+  end
+
+  def close()
+    @io.close
+  end
+
+  private
+
+  def write_kmsg(message)
+    return if @kmsg_failed
+    # The kernel limits userspace kmsg writes to bursts of 10 lines,
+    # which drops most of a boot's log. Needs /proc, mounted after us.
+    unless @unlimited
+      begin
+        File.write("/proc/sys/kernel/printk_devkmsg", "on\n")
+        @unlimited = true
+      rescue
+      end
+    end
+    # devtmpfs is mounted after the logger starts.
+    return unless @kmsg || File.exist?(KMSG)
+    @kmsg ||= File.open(KMSG, "w")
+    @kmsg.write("<6>mobile-nixos-init: #{message}")
+  rescue
+    @kmsg_failed = true
+  end
+end
+
+$logger = Logger.new(KmsgTee.new(STDOUT), level: LOG_LEVEL, formatter: TimeOffsetLogger.new)
 $logger.debug("Logger initialized... (#{LOG_LEVEL})")
 
 def log(*args, level: :info)
