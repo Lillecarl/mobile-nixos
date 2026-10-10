@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: clk: qcom: gcc-sm6350: skip the camera AXI clock halt check
+
+Other masters keep voting the camera AXI clock on, so its status bit
+stays set after CAMSS disables its own vote. clk_branch_toggle() then
+warns "gcc_camera_axi_clk status stuck at 'on'" at CameraManager start
+and on every stream stop. Newer GCC drivers (sc7280, sm8350, sm8450,
+x1e80100 and others) skip the halt check on this clock for this reason.
+
+Signed-off-by: Mobile NixOS
+---
+--- a/drivers/clk/qcom/gcc-sm6350.c
++++ b/drivers/clk/qcom/gcc-sm6350.c
+@@ -908,7 +908,7 @@
+ 
+ static struct clk_branch gcc_camera_axi_clk = {
+ 	.halt_reg = 0x17018,
+-	.halt_check = BRANCH_HALT,
++	.halt_check = BRANCH_HALT_SKIP,
+ 	.hwcg_reg = 0x17018,
+ 	.hwcg_bit = 1,
+ 	.clkr = {
