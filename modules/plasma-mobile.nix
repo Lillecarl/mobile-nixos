@@ -191,6 +191,16 @@ in
     services.upower.enable = true;
     services.libinput.enable = true;
 
+    # Haptics and LED feedback: the shell and the lockscreen ask
+    # feedbackd over D-Bus and log "vibration failed" without it. Its
+    # udev rules already know vibra drivers such as aw8695-haptics.
+    programs.feedbackd.enable = true;
+    # feedbackd keeps its profile in GSettings, which needs dconf.
+    programs.dconf.enable = true;
+    users.users = lib.mkIf (cfg.user != null) {
+      ${cfg.user}.extraGroups = [ "feedbackd" ];
+    };
+
     assertions = [
       { assertion = cfg.user != null;
         message = ''
