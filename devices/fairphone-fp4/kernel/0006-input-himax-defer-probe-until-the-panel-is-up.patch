@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: input: himax: defer the probe until the panel is up
+
+The HX83112A is a TDDI: display and touch share one chip, and the
+touch side NACKs on I2C until the DSI panel driver has initialised it.
+The driver is built in and probes before the panel, so the boot probe
+always fails and touch only works after a manual rebind. Return
+-EPROBE_DEFER when chip detect fails, so the driver core retries the
+probe after later drivers bind, the panel among them.
+
+The error path also stored the release-pinctrl result in the return
+value, so every failure returned 0. Use a separate variable.
+
+Signed-off-by: Mobile NixOS
+---
+ drivers/input/touchscreen/hxchipset/himax_common.c | 15 +++++++++++----
+ 1 file changed, 11 insertions(+), 4 deletions(-)
+
+--- a/drivers/input/touchscreen/hxchipset/himax_common.c
++++ b/drivers/input/touchscreen/hxchipset/himax_common.c
+@@ -2969,7 +2969,14 @@
+ 	}
+ 
+ 	if (i == entry->hx_ic_dt_num) {
+-		E("%s: chip detect failed!\n", __func__);
++		/*
++		 * The HX83112A is a TDDI: the touch side NACKs until the
++		 * panel driver has initialised the shared chip. Built in,
++		 * this probe runs before the DSI panel probes; retry after
++		 * later binds instead of failing for good.
++		 */
++		E("%s: chip detect failed, deferring\n", __func__);
++		err = -EPROBE_DEFER;
+ 		goto error_ic_detect_failed;
+ 	}
+ 	private_ts->notouch_frame = 0;
+@@ -3149,11 +3156,11 @@
+ 			devm_pinctrl_put(ts->ts_pinctrl);
+ 			ts->ts_pinctrl = NULL;
+ 		} else {
+-			err = pinctrl_select_state(ts->ts_pinctrl,
++			ret = pinctrl_select_state(ts->ts_pinctrl,
+ 					ts->pinctrl_state_release);
+-			if (err)
++			if (ret)
+ 				E("failed to select relase pinctrl state %d\n",
+-					err);
++					ret);
+ 		}
+ 	}
+ 	kfree(ic_data);

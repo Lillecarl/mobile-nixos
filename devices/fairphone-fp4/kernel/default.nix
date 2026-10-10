@@ -43,12 +43,15 @@ mobile-nixos.kernel-builder {
   # failed early boot probe does not doom later re-probes.
   # 0005 tolerates the rmtfs TZ re-assign rejection across kexec (stage-0
   # already shared the region; TZ rejects identical re-assign with EINVAL).
+  # 0006 defers the himax probe until the TDDI answers: touch NACKs
+  # until the DSI panel driver has initialised the shared chip.
   patches = [
     ./0001-media-i2c-imx576-report-SBGGR10-bayer-order.patch
     ./0002-dma-qcom-gpi-quiesce-on-shutdown.patch
     ./0003-dma-qcom-gpi-reset-retained-state-at-bringup.patch
     ./0004-input-himax-reset-sticky-error-counter-on-probe.patch
     ./0005-soc-qcom-rmtfs-tolerate-kexec-reassign.patch
+    ./0006-input-himax-defer-probe-until-the-panel-is-up.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.
