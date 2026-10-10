@@ -52,6 +52,9 @@ mobile-nixos.kernel-builder {
     ./0004-input-himax-reset-sticky-error-counter-on-probe.patch
     ./0005-soc-qcom-rmtfs-tolerate-kexec-reassign.patch
     ./0006-input-himax-defer-probe-until-the-panel-is-up.patch
+    # Upstream 0c569e22020f (7.3-rc1): every ADC_TM thermal zone reads
+    # -EINVAL without it, so the board thermistors are all disabled.
+    ./0007-thermal-qcom-spmi-adc-tm5-drop-IIO_VAL_INT-check.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.
