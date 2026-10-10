@@ -55,6 +55,9 @@ mobile-nixos.kernel-builder {
     # Upstream 0c569e22020f (7.3-rc1): every ADC_TM thermal zone reads
     # -EINVAL without it, so the board thermistors are all disabled.
     ./0007-thermal-qcom-spmi-adc-tm5-drop-IIO_VAL_INT-check.patch
+    # Camera LDOs keep the PMIC's previous voltage unless pinned; L5P
+    # at 1.8 V leaves the main rear sensor streaming black.
+    ./0008-arm64-dts-fp4-pin-camera-ldo-voltages.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.

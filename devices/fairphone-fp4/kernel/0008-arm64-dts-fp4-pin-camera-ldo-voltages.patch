@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: arm64: dts: qcom: sm7225-fairphone-fp4: pin the camera LDO voltages
+
+The PM8008 camera LDOs only carry their hardware ranges, and the sensor
+drivers never set a voltage. Each rail keeps whatever the PMIC held
+before. On device L5P sat at 1.8 V: the main IMX582 then answers on
+CCI and streams frames, but every pixel reads black level, even at
+maximum exposure. Which rear sensor is affected changes between boots.
+
+Pin each camera rail to the vendor value (lagoon-camera-sensor-mtp.dtsi),
+rounded to the 8 mV LDO step.
+
+Signed-off-by: Mobile NixOS
+---
+--- a/arch/arm64/boot/dts/qcom/sm7225-fairphone-fp4.dts
++++ b/arch/arm64/boot/dts/qcom/sm7225-fairphone-fp4.dts
+@@ -952,35 +952,48 @@
+ 
+ 		#thermal-sensor-cells = <0>;
+ 
++		/*
++		 * The sensor drivers never set a voltage, so the camera LDOs
++		 * are pinned to the vendor values: an unpinned LDO keeps
++		 * whatever the PMIC held before, e.g. L5P at 1.8 V, which
++		 * leaves the main sensor streaming black level. Values are
++		 * the vendor's 1.1 V and 2.9 V rounded to the 8 mV LDO step;
++		 * a min == max value off the step fails to apply.
++		 */
+ 		regulators {
++			/* Ultra-wide IMX582 DVDD */
+ 			vreg_l1p: ldo1 {
+ 				regulator-name = "vreg_l1p";
+-				regulator-min-microvolt = <528000>;
++				regulator-min-microvolt = <1200000>;
+ 				regulator-max-microvolt = <1200000>;
+ 			};
+ 
++			/* Main IMX582 DVDD */
+ 			vreg_l2p: ldo2 {
+ 				regulator-name = "vreg_l2p";
+-				regulator-min-microvolt = <528000>;
+-				regulator-max-microvolt = <1200000>;
++				regulator-min-microvolt = <1104000>;
++				regulator-max-microvolt = <1104000>;
+ 			};
+ 
++			/* Front IMX576 AVDD */
+ 			vreg_l3p: ldo3 {
+ 				regulator-name = "vreg_l3p";
+-				regulator-min-microvolt = <1500000>;
++				regulator-min-microvolt = <2800000>;
+ 				regulator-max-microvolt = <2800000>;
+ 			};
+ 
++			/* Ultra-wide IMX582 AVDD */
+ 			vreg_l4p: ldo4 {
+ 				regulator-name = "vreg_l4p";
+-				regulator-min-microvolt = <1500000>;
+-				regulator-max-microvolt = <2904000>;
++				regulator-min-microvolt = <2896000>;
++				regulator-max-microvolt = <2896000>;
+ 			};
+ 
++			/* Main IMX582 AVDD */
+ 			vreg_l5p: ldo5 {
+ 				regulator-name = "vreg_l5p";
+-				regulator-min-microvolt = <1500000>;
+-				regulator-max-microvolt = <2900000>;
++				regulator-min-microvolt = <2896000>;
++				regulator-max-microvolt = <2896000>;
+ 			};
+ 
+ 			vreg_l6p: ldo6 {
