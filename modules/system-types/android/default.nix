@@ -36,9 +36,17 @@ let
   # either of fastboot or the outputs.
   # This is because this output should have no refs. A simple tarball of this
   # output should be usable even on systems without Nix.
-  android-fastboot-images = pkgs.runCommand "android-fastboot-images-${device.name}" {} ''
+  android-fastboot-images = pkgs.runCommand "android-fastboot-images-${device.name}"
+    {
+      nativeBuildInputs = [ pkgs.python3 ];
+    } ''
     mkdir -p $out
-    cp -v ${rootfs.imagePath} $out/system.img
+    # system.img ships as Android sparse, converted here rather than on
+    # the host: the raw ext4 is mostly zeros (GiBs), and fastboot cannot
+    # stream raw images >= ~2 GiB. Converting in-derivation keeps the big
+    # raw file out of the output (and the copy path), while the output
+    # itself stays a plain data file with no nix refs.
+    python3 ${./raw2sparse.py} ${rootfs.imagePath} $out/system.img
     cp -v ${android-bootimg} $out/boot.img
     ${optionalString has_recovery_partition ''
     cp -v ${android-recovery} $out/recovery.img
