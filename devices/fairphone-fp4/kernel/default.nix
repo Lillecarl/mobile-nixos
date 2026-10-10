@@ -55,6 +55,15 @@ mobile-nixos.kernel-builder {
     # at 1.8 V leaves the main rear sensor streaming black.
     ./0008-arm64-dts-fp4-pin-camera-ldo-voltages.patch
     ./0009-clk-qcom-gcc-sm6350-skip-camera-axi-halt-check.patch
+    # ST21NFCD NFC. The chip speaks raw NCI 2.0, and stock st-nci
+    # always adds NDLC framing. From sm6350-mainline/linux PR #14
+    # (Kristian Brox's v4 series plus FP4 fixes), unmerged as of
+    # 2026-10-11. Drop these once the fork carries them.
+    ./0010-nfc-st-nci-add-raw-NCI-path-for-ST21NFCD.patch
+    ./0011-arm64-dts-qcom-sm7225-fairphone-fp4-add-NFC.patch
+    ./0012-nfc-st-nci-map-proprietary-RF-0x90-to-MIFARE.patch
+    ./0013-nfc-st-nci-restart-the-reference-clock-on-power-up.patch
+    ./0014-nfc-st-nci-treat-the-idle-0x7e-read-as-no-data.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.
