@@ -197,6 +197,10 @@ in
     programs.feedbackd.enable = true;
     # feedbackd keeps its profile in GSettings, which needs dconf.
     programs.dconf.enable = true;
+
+    # Call audio routing for plasma-dialer, which links libcallaudio and
+    # asks the daemon over the session bus; it is D-Bus activated.
+    services.dbus.packages = [ pkgs.callaudiod ];
     users.users = lib.mkIf (cfg.user != null) {
       ${cfg.user}.extraGroups = [ "feedbackd" ];
     };
