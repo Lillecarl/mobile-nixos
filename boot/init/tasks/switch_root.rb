@@ -86,6 +86,9 @@ class Tasks::SwitchRoot < SingletonTask
 
       log("About to kexec...")
 
+      # Before the snapshot, so its dmesg records which DTB was chosen.
+      dtb_arg = maybe_dtb()
+
       begin
         keep_pstore_records()
       rescue => e
@@ -133,7 +136,7 @@ class Tasks::SwitchRoot < SingletonTask
         "kexec", "--load",
         generation_file("kernel"),
         "--initrd=#{generation_file("initrd")}",
-        *[maybe_dtb()].compact(),
+        *[dtb_arg].compact(),
         "--command-line",
         [
           ["init", selected_generation.path("init", readlink: true)].join("="),
