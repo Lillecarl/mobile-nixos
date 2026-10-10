@@ -44,6 +44,34 @@ class Tasks::SwitchRoot < SingletonTask
         .all?
     end
 
+    PSTORE_DIR = "/sys/fs/pstore"
+    PSTORE_KEEP = 10
+
+    # Stage-0 is the first kernel of every boot, and its own console
+    # overwrites the previous kernel's ramoops records. Copy them to
+    # the rootfs first, so a generation kernel that hung or crashed
+    # leaves its console behind. Newest in the highest-numbered dir.
+    def keep_pstore_records()
+      unless File.read("/proc/mounts").include?(" #{PSTORE_DIR} ")
+        System.run("mount", "-t", "pstore", "pstore", PSTORE_DIR)
+      end
+      records = Dir.glob(File.join(PSTORE_DIR, "*"))
+      return if records.empty?
+
+      base = File.join(SYSTEM_MOUNT_POINT, "nix/var/log/pstore")
+      FileUtils.mkdir_p(base)
+      kept = Dir.glob(File.join(base, "*")).map { |dir| File.basename(dir).to_i }.sort
+      dest = File.join(base, ((kept.last || 0) + 1).to_s)
+      FileUtils.mkdir_p(dest)
+      records.each do |record|
+        File.write(File.join(dest, File.basename(record)), File.read(record))
+      end
+      kept[0, [kept.length - PSTORE_KEEP + 1, 0].max].each do |old|
+        System.run("rm", "-rf", File.join(base, old.to_s))
+      end
+      log("  kept #{records.length} pstore records in #{dest}")
+    end
+
     def kexec_in_generation(selected_generation)
       if Tasks.constants.include?(:SetupGadgetMode)
         Progress.exec_with_message("Tearing down USB Gadget mode") do
@@ -58,10 +86,15 @@ class Tasks::SwitchRoot < SingletonTask
 
       log("About to kexec...")
 
+      begin
+        keep_pstore_records()
+      rescue => e
+        $logger.warn("pstore copy failed: #{e.inspect}")
+      end
+
       # Leave a pre-kexec snapshot on persistent storage (the rootfs
-      # survives everything: kexec, reboot, bootloader). This is the
-      # only log channel that works when the next boot dies before
-      # adb comes up (ramoops does not survive this bootloader).
+      # survives everything: kexec, reboot, bootloader), for a next
+      # boot that dies before adb comes up.
       begin
         FileUtils.mkdir_p(File.join(SYSTEM_MOUNT_POINT, "nix/var/log"))
         File.write(
