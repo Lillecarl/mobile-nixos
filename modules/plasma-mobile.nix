@@ -106,7 +106,7 @@ in
       # kded (helper service others block on), kglobalacceld (shortcuts),
       # kde-cli-tools (kbuildsycoca), kactivitymanagerd, qtwayland, qtsvg.
       xwayland
-      xorg.xkbcomp
+      xkbcomp
       kded
       kglobalacceld
       kde-cli-tools
