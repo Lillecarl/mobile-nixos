@@ -50,10 +50,15 @@
       "msm"
       "panel-himax-hx83112a"
     ];
-    # Note: on devices it's highly likely no firmware is required during stage-1.
-    # DRM *should* work fine without firmware.
-    # Modems and such will pick them back up in stage-2.
+    # msm is built in and asks for the Adreno SQE microcode at ~1.9s,
+    # in stage-1. a630_sqe.fw comes from linux-firmware, not from the
+    # device blobs; without it here the GPU only starts at first open.
+    # Modems and such will pick their firmware up in stage-2.
     firmware = [
+      (pkgs.runCommand "initrd-firmware-adreno-sqe" {} ''
+        mkdir -p $out/lib/firmware/qcom
+        cp -v ${pkgs.linux-firmware}/lib/firmware/qcom/a630_sqe.fw* $out/lib/firmware/qcom/
+      '')
       (pkgs.runCommand "initrd-firmware" {} ''
         mkdir -p $out/lib/firmware
         cp -vrf ${config.mobile.device.firmware}/lib/firmware/* $out/lib/firmware/
