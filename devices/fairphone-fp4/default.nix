@@ -32,6 +32,19 @@
   # The device firmware ships OEM blobs.
   nixpkgs.config.allowUnfree = true;
 
+  # libcamera's simple pipeline drives CAMSS and publishes the three
+  # sensors. The raw VFE/RDI capture nodes are not cameras, but the v4l2
+  # monitor lists each one as "Qualcomm Camera Subsystem" next to them.
+  # Match a udev property: api.v4l2.cap.* only exists after the rules ran.
+  services.pipewire.wireplumber.extraConfig."50-hide-camss-raw-nodes" = {
+    "monitor.v4l2.rules" = [
+      {
+        matches = [ { "device.product.name" = "Qualcomm Camera Subsystem"; } ];
+        actions.update-props."device.disabled" = true;
+      }
+    ];
+  };
+
   # The sm6350 kernel selects ARCH_HAS_PREEMPT_LAZY, which makes the
   # framework's PREEMPT_VOLUNTARY requirement unselectable. Follow Nura
   # instead: full preemption, like the reference kernel runs.
