@@ -36,9 +36,19 @@ mobile-nixos.kernel-builder {
   # The GPI DMA driver has no shutdown hook, wedging the controller
   # across kexec (touch dies); quiesce it. Both verified by review,
   # on-device testing pending connectivity.
+  # NOTE: kexec -e never runs driver .shutdown, so the 0002 quiesce
+  # is dead code on the kexec path. 0003 instead resets retained GPI
+  # channel state at bring-up, which always runs.
+  # 0004 resets himax's sticky bus-error counter on each probe, so a
+  # failed early boot probe does not doom later re-probes.
+  # 0005 tolerates the rmtfs TZ re-assign rejection across kexec (stage-0
+  # already shared the region; TZ rejects identical re-assign with EINVAL).
   patches = [
     ./0001-media-i2c-imx576-report-SBGGR10-bayer-order.patch
     ./0002-dma-qcom-gpi-quiesce-on-shutdown.patch
+    ./0003-dma-qcom-gpi-reset-retained-state-at-bringup.patch
+    ./0004-input-himax-reset-sticky-error-counter-on-probe.patch
+    ./0005-soc-qcom-rmtfs-tolerate-kexec-reassign.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.

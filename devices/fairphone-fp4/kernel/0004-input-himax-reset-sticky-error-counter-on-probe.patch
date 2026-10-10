@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: input: himax: reset the sticky bus-error counter on each probe
+
+fp_read_i2c_status() reports a module-global counter that is set on
+transfer failure and never cleared. After kexec the early boot probe
+runs while the bus is not settled yet and fails, which then dooms
+every later re-probe of the same boot even when all transfers succeed.
+Each probe starts with a clean slate.
+
+Signed-off-by: Mobile NixOS
+---
+ drivers/input/touchscreen/hxchipset/himax_platform.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+--- a/drivers/input/touchscreen/hxchipset/himax_platform.c
++++ b/drivers/input/touchscreen/hxchipset/himax_platform.c
+@@ -1061,6 +1061,15 @@
+ 		E(" Pinctrl init failed\n");
+ 
+ 	ts->initialized = false;
++
++	/*
++	 * The driver counts bus errors in a sticky module-global checked
++	 * after init. A failed probe (e.g. in the boot storm right after
++	 * kexec, when the bus is not settled yet) would otherwise doom
++	 * every later re-probe of the same boot. Each probe starts clean.
++	 */
++	i2c_error_count = 0;
++
+ 	ret = himax_chip_common_init();
+ 	if (ret < 0)
+ 		goto err_common_init_failed;

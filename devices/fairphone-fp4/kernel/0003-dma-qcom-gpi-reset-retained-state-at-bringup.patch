@@ -1,0 +1,105 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: dmaengine: qcom-gpi: reset retained channel state at bring-up
+
+The kexec path (kexec -e) never runs driver .shutdown, so the GPI
+block keeps the previous kernel's programming: event channels stay
+ALLOCATED and transfer channels stay STARTED with stale ring bases.
+Re-issuing ALLOCATE on top succeeds, but every later transfer aborts
+with TCE_UNEXP_ERR (Error in Transaction), e.g. the touchscreen
+I2C bus dies deterministically after every kexec.
+
+Fix it where it always runs: at bring-up. Before (re-)allocating,
+read the retained HW state; when it is not the POR default, walk the
+channel back (STOP when STARTED, then RESET, which lands in
+ALLOCATED) and skip the redundant ALLOCATE command, then continue
+with the normal reprogramming. On a clean boot the state reads as
+default and nothing changes.
+
+Signed-off-by: Mobile NixOS
+---
+ drivers/dma/qcom/gpi.c | 66 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 66 insertions(+)
+
+--- a/drivers/dma/qcom/gpi.c
++++ b/drivers/dma/qcom/gpi.c
+@@ -1259,6 +1259,40 @@
+ 	u32 pair_chid = !chid;
+ 
+ 	if (send_alloc_cmd) {
++		/*
++		 * kexec never runs .shutdown, so a channel the previous
++		 * kernel left active keeps stale ring state. Reprogramming
++		 * around it makes every later TRE abort. Walk it back to
++		 * ALLOCATED first (RESET lands there), then reprogram
++		 * without the redundant ALLOCATE command.
++		 */
++		u32 ch_state = gpi_read_reg(gpii, chan->ch_cntxt_base_reg +
++					    CNTXT_0_CONFIG);
++		ch_state = FIELD_GET(GPII_n_CH_k_CNTXT_0_CHSTATE, ch_state);
++		if (ch_state != DEFAULT_CH_STATE) {
++			dev_info(gpii->gpi_dev->dev,
++				 "CH:%u retains state:%u, resetting retained state\n",
++				 chid, ch_state);
++			if (ch_state == CH_STATE_STARTED) {
++				ret = gpi_send_cmd(gpii, chan, GPI_CH_CMD_STOP);
++				if (ret) {
++					dev_err(gpii->gpi_dev->dev,
++						"Error stopping retained CH:%u ret:%d\n",
++						chid, ret);
++					return ret;
++				}
++			}
++			ret = gpi_send_cmd(gpii, chan, GPI_CH_CMD_RESET);
++			if (ret) {
++				dev_err(gpii->gpi_dev->dev,
++					"Error resetting retained CH:%u ret:%d\n",
++					chid, ret);
++				return ret;
++			}
++			send_alloc_cmd = false;
++		}
++	}
++	if (send_alloc_cmd) {
+ 		ret = gpi_send_cmd(gpii, chan, GPI_CH_CMD_ALLOCATE);
+ 		if (ret) {
+ 			dev_err(gpii->gpi_dev->dev, "Error with cmd:%s ret:%d\n",
+@@ -1294,6 +1328,30 @@
+ 	void __iomem *base = gpii->ev_cntxt_base_reg;
+ 	int ret;
+ 
++	/*
++	 * Same retained-state problem for the event channel: kexec leaves
++	 * it ALLOCATED with a stale ring. RESET it back to a clean
++	 * ALLOCATED state and reprogram, skipping the redundant
++	 * ALLOCATE command.
++	 */
++	{
++		u32 ev_state = gpi_read_reg(gpii, base + CNTXT_0_CONFIG);
++		ev_state = FIELD_GET(GPII_n_EV_k_CNTXT_0_CHSTATE, ev_state);
++		if (ev_state != DEFAULT_EV_CH_STATE) {
++			dev_info(gpii->gpi_dev->dev,
++				 "EV ch retains state:%u, resetting retained state\n",
++				 ev_state);
++			ret = gpi_send_cmd(gpii, NULL, GPI_EV_CMD_RESET);
++			if (ret) {
++				dev_err(gpii->gpi_dev->dev,
++					"error resetting retained EV ch ret:%d\n",
++					ret);
++				return ret;
++			}
++			goto reprogram_ev;
++		}
++	}
++
+ 	ret = gpi_send_cmd(gpii, NULL, GPI_EV_CMD_ALLOCATE);
+ 	if (ret) {
+ 		dev_err(gpii->gpi_dev->dev, "error with cmd:%s ret:%d\n",
+@@ -1301,6 +1359,7 @@
+ 		return ret;
+ 	}
+ 
++reprogram_ev:
+ 	/* program event context */
+ 	gpi_write_reg(gpii, base + CNTXT_0_CONFIG,
+ 		      GPII_n_EV_k_CNTXT_0(ring->el_size, GPI_INTTYPE_IRQ, GPI_CHTYPE_GPI_EV));

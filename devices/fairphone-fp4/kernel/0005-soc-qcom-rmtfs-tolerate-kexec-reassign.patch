@@ -1,0 +1,25 @@
+--- a/drivers/soc/qcom/rmtfs_mem.c
++++ b/drivers/soc/qcom/rmtfs_mem.c
+@@ -273,8 +273,20 @@
+ 		rmtfs_mem->perms = BIT(QCOM_SCM_VMID_HLOS);
+ 		ret = qcom_scm_assign_mem(rmtfs_mem->addr, rmtfs_mem->size,
+ 					  &rmtfs_mem->perms, perms, num_vmids + 1);
+ 		if (ret < 0) {
+-			dev_err(&pdev->dev, "assign memory failed\n");
+-			goto remove_cdev;
++			/*
++			 * Across kexec the previous kernel already assigned
++			 * this region to {HLOS,requestor}, and TZ rejects a
++			 * re-assign of identical permissions with EINVAL.
++			 * The region is already in the desired state, so
++			 * continue instead of failing the probe.
++			 */
++			if (ret != -EINVAL) {
++				dev_err(&pdev->dev, "assign memory failed\n");
++				goto remove_cdev;
++			}
++			dev_warn(&pdev->dev,
++				 "assign memory rejected (%d), region already shared; continuing\n",
++				 ret);
+ 		}
+ 	}
