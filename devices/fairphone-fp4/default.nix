@@ -72,6 +72,12 @@
         mkdir -p $out/lib/firmware/qcom
         cp -v ${pkgs.linux-firmware}/lib/firmware/qcom/a630_sqe.fw* $out/lib/firmware/qcom/
       '')
+      # cfg80211 is built in and reads regulatory.db once, at ~3s. It does
+      # not retry, so without the file here wifi stays on the world domain.
+      (pkgs.runCommand "initrd-firmware-regdb" {} ''
+        mkdir -p $out/lib/firmware
+        cp -v ${pkgs.wireless-regdb}/lib/firmware/regulatory.db* $out/lib/firmware/
+      '')
       (pkgs.runCommand "initrd-firmware" {} ''
         mkdir -p $out/lib/firmware
         cp -vrf ${config.mobile.device.firmware}/lib/firmware/* $out/lib/firmware/
