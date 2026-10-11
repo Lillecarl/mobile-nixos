@@ -72,6 +72,7 @@ mobile-nixos.kernel-builder {
     ./0016-arm64-dts-qcom-sm6350-fp4-add-the-WCD9380-capture-path.patch
     ./0017-usb-typec-qcom-pmic-typec-log-tx_sig-at-debug-level.patch
     ./0018-ASoC-qcom-q6afe-keep-the-LPASS-core-HW-vote-handle.patch
+    ./0019-ASoC-qcom-q6asm-capture-24-bit-PCM-in-32-bit-words.patch
     ./0020-ASoC-qcom-sm8250-pin-the-codec-DMA-backends-to-S24_LE.patch
   ];
 
