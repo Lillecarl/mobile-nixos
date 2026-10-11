@@ -89,6 +89,7 @@ mobile-nixos.kernel-builder {
     ./0032-ASoC-qcom-q6afe-start-a-port-with-a-topology-from-DT.patch
     ./0033-ASoC-codecs-aw882xx-reach-the-DSP-module-through-q6afe.patch
     ./0034-arm64-dts-qcom-sm7225-fairphone-fp4-run-the-speaker-topology.patch
+    ./0035-power-reset-reboot-mode-do-not-remove-another-driver-s-sysfs-device.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.

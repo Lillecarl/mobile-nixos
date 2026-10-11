@@ -1,0 +1,119 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: power: reset: reboot-mode: do not remove another driver's sysfs device
+
+The reboot-mode class device is named after the driver. SM7225 boards
+have two qcom-pon instances (pm6350 pon@800 and pmk8350 pon@1300), so
+the second device_create() fails with -EEXIST after a sysfs duplicate
+warning. reboot_mode_register() then unwinds through
+reboot_mode_unregister(), which looks the device up by name and
+unregisters the first instance's device and frees its data. qcom-pon
+fails its probe, and pmk8350's PON children are never added.
+
+Remember the created device in struct reboot_mode_driver and remove
+only that one. When the name is already taken, keep the reboot modes
+and skip the sysfs device.
+
+On a Fairphone 4 every boot hit this path, and an intermittent stage-0
+hang ends its console right after it.
+
+Signed-off-by: Mobile NixOS
+---
+--- a/drivers/power/reset/reboot-mode.c
++++ b/drivers/power/reset/reboot-mode.c
+@@ -114,11 +114,22 @@
+ 	return NOTIFY_DONE;
+ }
+ 
++static int reboot_mode_match_by_name(struct device *dev, const void *data)
++{
++	const char *name = data;
++
++	if (!dev || !data)
++		return 0;
++
++	return dev_name(dev) && strcmp(dev_name(dev), name) == 0;
++}
++
+ static int reboot_mode_create_device(struct reboot_mode_driver *reboot)
+ {
+ 	struct reboot_mode_sysfs_data *priv;
+ 	struct mode_info *sysfs_info;
+ 	struct mode_info *info;
++	struct device *existing;
+ 	int ret;
+ 
+ 	priv = kzalloc_obj(*priv, GFP_KERNEL);
+@@ -142,6 +153,23 @@
+ 		}
+ 
+ 		list_add_tail(&sysfs_info->list, &priv->head);
++	}
++
++	/*
++	 * The device is named after the driver, so a second instance of the
++	 * same driver (two PMIC PON blocks on SM7225) cannot get one. Its
++	 * reboot modes still work, only without sysfs.
++	 */
++	existing = class_find_device(&reboot_mode_class, NULL,
++				     reboot->dev->driver->name,
++				     reboot_mode_match_by_name);
++	if (existing) {
++		put_device(existing);
++		dev_info(reboot->dev, "reboot modes of %s already in sysfs\n",
++			 reboot->dev->driver->name);
++		reboot_mode_release_list(priv);
++		kfree(priv);
++		return 0;
+ 	}
+ 
+ 	priv->reboot_mode_device = device_create(&reboot_mode_class, NULL, 0,
+@@ -151,6 +179,7 @@
+ 		ret = PTR_ERR(priv->reboot_mode_device);
+ 		goto error;
+ 	}
++	reboot->sysfs_dev = priv->reboot_mode_device;
+ 
+ 	return 0;
+ 
+@@ -223,27 +252,16 @@
+ }
+ EXPORT_SYMBOL_GPL(reboot_mode_register);
+ 
+-static int reboot_mode_match_by_name(struct device *dev, const void *data)
+-{
+-	const char *name = data;
+-
+-	if (!dev || !data)
+-		return 0;
+-
+-	return dev_name(dev) && strcmp(dev_name(dev), name) == 0;
+-}
+-
++/* Only the device this driver created: another one may share its name. */
+ static inline void reboot_mode_unregister_device(struct reboot_mode_driver *reboot)
+ {
+ 	struct reboot_mode_sysfs_data *priv;
+-	struct device *reboot_mode_device;
++	struct device *reboot_mode_device = reboot->sysfs_dev;
+ 
+-	reboot_mode_device = class_find_device(&reboot_mode_class, NULL, reboot->dev->driver->name,
+-					       reboot_mode_match_by_name);
+-
+ 	if (!reboot_mode_device)
+ 		return;
+ 
++	reboot->sysfs_dev = NULL;
+ 	priv = dev_get_drvdata(reboot_mode_device);
+ 	device_unregister(reboot_mode_device);
+ 
+--- a/include/linux/reboot-mode.h
++++ b/include/linux/reboot-mode.h
+@@ -7,6 +7,7 @@
+ 	struct list_head head;
+ 	int (*write)(struct reboot_mode_driver *reboot, unsigned int magic);
+ 	struct notifier_block reboot_notifier;
++	struct device *sysfs_dev;
+ };
+ 
+ int reboot_mode_register(struct reboot_mode_driver *reboot);
