@@ -67,6 +67,9 @@ mobile-nixos.kernel-builder {
     # Stage-0 kexecs with kexec_file_load, which on arm64 takes no DTB.
     # This reads the next DTB from "kexec.dtb=<path>" instead.
     ./0015-arm64-kexec_file-take-the-next-DTB-from-the-cmdline.patch
+    # Microphones: sm6350-mainline/linux PR #11, unmerged as of
+    # 2026-10-11, with the FP4 mic bias routing from downstream.
+    ./0016-arm64-dts-qcom-sm6350-fp4-add-the-WCD9380-capture-path.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.
