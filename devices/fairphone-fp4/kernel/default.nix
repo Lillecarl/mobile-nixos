@@ -80,6 +80,7 @@ mobile-nixos.kernel-builder {
     ./0024-ASoC-codecs-lpass-macro-disable-runtime-PM-on-unbind.patch
     ./0025-soundwire-qcom-keep-runtime-PM-sane-across-a-rebind.patch
     ./0026-ASoC-codecs-wcd938x-reset-the-codec-when-its-peripherals-go.patch
+    ./0027-net-qrtr-smd-open-the-channel-after-the-endpoint-is-ready.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.
