@@ -1,0 +1,90 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: rpmsg: glink: set up the endpoint before opening the channel
+
+qcom_glink_create_ept() opens the channel (qcom_glink_create_remote()
+or qcom_glink_create_local()) and only then sets ept.cb. The remote may
+send data as soon as the open handshake completes, and the rx path
+silently drops a message while ept.cb is NULL.
+
+On a Fairphone 4 the ADSP sends its single QRTR HELLO on IPCRTR about
+0.5 ms after our open. On about two boots in five it arrived before
+ept.cb was set, the QRTR name service never saw it (no qrtr_ns_message
+"hello from 5"), and the ADSP never announced its services: no APR, no
+sound, no sensors.
+
+Set rpdev, cb, priv and ops under recv_lock before the channel opens,
+and clear them again if opening a remote channel fails.
+
+Signed-off-by: Mobile NixOS
+---
+--- a/drivers/rpmsg/qcom_glink_native.c
++++ b/drivers/rpmsg/qcom_glink_native.c
+@@ -1242,8 +1242,30 @@
+ EXPORT_SYMBOL(qcom_glink_native_rx);
+ 
+ /* Locally initiated rpmsg_create_ept */
++/*
++ * Set up the endpoint before the channel opens: the remote may send data
++ * right after the open handshake, and the rx path drops it while
++ * ept.cb is NULL.
++ */
++static void qcom_glink_init_ept(struct glink_channel *channel,
++				struct rpmsg_device *rpdev,
++				rpmsg_rx_cb_t cb, void *priv)
++{
++	struct rpmsg_endpoint *ept = &channel->ept;
++	unsigned long flags;
++
++	spin_lock_irqsave(&channel->recv_lock, flags);
++	ept->rpdev = rpdev;
++	ept->priv = priv;
++	ept->ops = &glink_endpoint_ops;
++	ept->cb = cb;
++	spin_unlock_irqrestore(&channel->recv_lock, flags);
++}
++
+ static struct glink_channel *qcom_glink_create_local(struct qcom_glink *glink,
+-						     const char *name)
++						     const char *name,
++						     struct rpmsg_device *rpdev,
++						     rpmsg_rx_cb_t cb, void *priv)
+ {
+ 	struct glink_channel *channel;
+ 	int ret;
+@@ -1253,6 +1275,8 @@
+ 	if (IS_ERR(channel))
+ 		return ERR_CAST(channel);
+ 
++	qcom_glink_init_ept(channel, rpdev, cb, priv);
++
+ 	ret = qcom_glink_send_open_req(glink, channel);
+ 	if (ret)
+ 		goto release_channel;
+@@ -1339,20 +1363,19 @@
+ 	spin_unlock_irqrestore(&glink->idr_lock, flags);
+ 
+ 	if (!channel) {
+-		channel = qcom_glink_create_local(glink, name);
++		channel = qcom_glink_create_local(glink, name, rpdev, cb, priv);
+ 		if (IS_ERR(channel))
+ 			return NULL;
+ 	} else {
+-		ret = qcom_glink_create_remote(glink, channel);
+-		if (ret)
++		qcom_glink_init_ept(channel, rpdev, cb, priv);
++		ret = qcom_glink_create_remote(glink, channel);
++		if (ret) {
++			qcom_glink_init_ept(channel, NULL, NULL, NULL);
+ 			return NULL;
++		}
+ 	}
+ 
+ 	ept = &channel->ept;
+-	ept->rpdev = rpdev;
+-	ept->cb = cb;
+-	ept->priv = priv;
+-	ept->ops = &glink_endpoint_ops;
+ 
+ 	return ept;
+ }
