@@ -1,0 +1,160 @@
+From: Mobile NixOS <noreply@mobile.nixos.org>
+Subject: [PATCH] arm64: kexec_file: take the next DTB from the cmdline
+
+kexec_file_load() has no DTB argument, so arm64 always hands the next
+kernel a copy of the FDT the running kernel booted with. A kexec-based
+bootloader such as Mobile NixOS stage-0 then cannot boot a kernel with
+the device tree built alongside it.
+
+Read the path in "kexec.dtb=<path>" from the next kernel's command line
+and start from that blob. The /chosen fixups (initrd, bootargs, seeds)
+still apply. The next kernel ignores the dotted parameter. A missing or
+invalid file keeps the boot FDT and logs a warning.
+
+kexec_load() honours a DTB, but on the Fairphone 4 none of its boots
+came up usable.
+---
+diff -ru a/arch/arm64/kernel/machine_kexec_file.c b/arch/arm64/kernel/machine_kexec_file.c
+--- a/arch/arm64/kernel/machine_kexec_file.c	2026-10-11 03:41:26
++++ b/arch/arm64/kernel/machine_kexec_file.c	2026-10-11 03:42:13
+@@ -10,8 +10,10 @@
+ 
+ #define pr_fmt(fmt) "kexec_file: " fmt
+ 
++#include <linux/ctype.h>
+ #include <linux/ioport.h>
+ #include <linux/kernel.h>
++#include <linux/kernel_read_file.h>
+ #include <linux/kexec.h>
+ #include <linux/libfdt.h>
+ #include <linux/memblock.h>
+@@ -83,7 +85,48 @@
+ }
+ #endif
+ 
++#define KEXEC_DTB_PARAM "kexec.dtb="
++
+ /*
++ * kexec_file_load() takes no DTB. "kexec.dtb=<path>" on the next kernel's
++ * command line names one to start from instead of the FDT this kernel
++ * booted with. The next kernel ignores the dotted parameter.
++ */
++static void *read_cmdline_dtb(const char *cmdline)
++{
++	const char *p = cmdline;
++	void *dtb = NULL;
++	char *path;
++	ssize_t ret;
++
++	while (p && (p = strstr(p, KEXEC_DTB_PARAM))) {
++		if (p == cmdline || isspace(p[-1]))
++			break;
++		p++;
++	}
++	if (!p)
++		return NULL;
++
++	p += strlen(KEXEC_DTB_PARAM);
++	path = kstrndup(p, strcspn(p, " \t\n"), GFP_KERNEL);
++	if (!path)
++		return NULL;
++
++	ret = kernel_read_file_from_path(path, 0, &dtb, SZ_2M, NULL,
++					 READING_UNKNOWN);
++	if (ret >= 0 && (fdt_check_header(dtb) || fdt_totalsize(dtb) > ret))
++		ret = -EINVAL;
++	if (ret < 0) {
++		pr_warn("%s%s: not used (%zd), keeping the boot FDT\n",
++			KEXEC_DTB_PARAM, path, ret);
++		vfree(dtb);
++		dtb = NULL;
++	}
++	kfree(path);
++	return dtb;
++}
++
++/*
+  * Tries to add the initrd and DTB to the image. If it is not possible to find
+  * valid locations, this function will undo changes to the image and return non
+  * zero.
+@@ -95,7 +138,7 @@
+ 			char *cmdline)
+ {
+ 	struct kexec_buf kbuf = {};
+-	void *dtb = NULL;
++	void *dtb = NULL, *base_dtb;
+ 	unsigned long initrd_load_addr = 0, dtb_len,
+ 		      orig_segments = image->nr_segments;
+ 	int ret = 0;
+@@ -163,8 +206,11 @@
+ 	}
+ 
+ 	/* load dtb */
+-	dtb = of_kexec_alloc_and_setup_fdt(image, initrd_load_addr,
+-					   initrd_len, cmdline, 0);
++	base_dtb = read_cmdline_dtb(cmdline);
++	dtb = of_kexec_alloc_and_setup_fdt_from(image,
++			base_dtb ?: initial_boot_params,
++			initrd_load_addr, initrd_len, cmdline, 0);
++	vfree(base_dtb);
+ 	if (!dtb) {
+ 		pr_err("Preparing for new dtb failed\n");
+ 		ret = -EINVAL;
+diff -ru a/drivers/of/kexec.c b/drivers/of/kexec.c
+--- a/drivers/of/kexec.c	2026-10-11 03:41:26
++++ b/drivers/of/kexec.c	2026-10-11 03:41:40
+@@ -309,12 +309,28 @@
+ 				   unsigned long initrd_len,
+ 				   const char *cmdline, size_t extra_fdt_size)
+ {
++	return of_kexec_alloc_and_setup_fdt_from(image, initial_boot_params,
++						 initrd_load_addr, initrd_len,
++						 cmdline, extra_fdt_size);
++}
++
++/*
++ * of_kexec_alloc_and_setup_fdt_from - Like of_kexec_alloc_and_setup_fdt(),
++ * but start from @base instead of the FDT the running kernel booted with.
++ */
++void *of_kexec_alloc_and_setup_fdt_from(const struct kimage *image,
++					const void *base,
++					unsigned long initrd_load_addr,
++					unsigned long initrd_len,
++					const char *cmdline,
++					size_t extra_fdt_size)
++{
+ 	void *fdt;
+ 	int ret, chosen_node, len;
+ 	const void *prop;
+ 	size_t fdt_size;
+ 
+-	fdt_size = fdt_totalsize(initial_boot_params) +
++	fdt_size = fdt_totalsize(base) +
+ 		   (cmdline ? strlen(cmdline) : 0) +
+ 		   FDT_EXTRA_SPACE +
+ 		   extra_fdt_size;
+@@ -322,7 +338,7 @@
+ 	if (!fdt)
+ 		return NULL;
+ 
+-	ret = fdt_open_into(initial_boot_params, fdt, fdt_size);
++	ret = fdt_open_into(base, fdt, fdt_size);
+ 	if (ret < 0) {
+ 		pr_err("Error %d setting up the new device tree.\n", ret);
+ 		goto out;
+diff -ru a/include/linux/of.h b/include/linux/of.h
+--- a/include/linux/of.h	2026-10-11 03:41:26
++++ b/include/linux/of.h	2026-10-11 03:41:43
+@@ -484,6 +484,12 @@
+ 				   unsigned long initrd_load_addr,
+ 				   unsigned long initrd_len,
+ 				   const char *cmdline, size_t extra_fdt_size);
++void *of_kexec_alloc_and_setup_fdt_from(const struct kimage *image,
++					const void *base,
++					unsigned long initrd_load_addr,
++					unsigned long initrd_len,
++					const char *cmdline,
++					size_t extra_fdt_size);
+ #else /* CONFIG_OF */
+ 
+ static inline void of_core_init(void)

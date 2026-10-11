@@ -64,6 +64,9 @@ mobile-nixos.kernel-builder {
     ./0012-nfc-st-nci-map-proprietary-RF-0x90-to-MIFARE.patch
     ./0013-nfc-st-nci-restart-the-reference-clock-on-power-up.patch
     ./0014-nfc-st-nci-treat-the-idle-0x7e-read-as-no-data.patch
+    # Stage-0 kexecs with kexec_file_load, which on arm64 takes no DTB.
+    # This reads the next DTB from "kexec.dtb=<path>" instead.
+    ./0015-arm64-kexec_file-take-the-next-DTB-from-the-cmdline.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.
