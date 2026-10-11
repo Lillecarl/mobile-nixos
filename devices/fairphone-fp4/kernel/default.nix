@@ -77,6 +77,7 @@ mobile-nixos.kernel-builder {
     ./0021-ASoC-qcom-q6dsp-lpass-clocks-link-the-clock-consumers.patch
     ./0022-soundwire-qcom-take-the-interrupt-trigger-type-from-DT.patch
     ./0023-misc-fastrpc-resume-an-interrupted-invoke-instead-of-resending-it.patch
+    ./0024-ASoC-codecs-lpass-macro-disable-runtime-PM-on-unbind.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.

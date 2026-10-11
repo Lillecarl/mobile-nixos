@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: ASoC: codecs: lpass-macro: disable runtime PM on unbind
+
+The VA, RX, TX and WSA macros enable runtime PM in probe but never
+disable it. When a macro unbinds and probes again, for example after
+an ADSP restart, the second probe logs "Unbalanced pm_runtime_enable!",
+pm_runtime_set_active() fails because runtime PM is still enabled, and
+the device stays suspended. The SoundWire master below it then cannot
+activate its children, and the codec times out:
+
+  wcd9380-codec sdw:3:0:0217:010d:00:3: Initialization not complete
+  snd-sm8250 sound: ASoC: failed to instantiate card -110
+
+Use devm_pm_runtime_enable(), which disables runtime PM on unbind.
+
+Signed-off-by: Mobile NixOS
+---
+--- a/sound/soc/codecs/lpass-va-macro.c
++++ b/sound/soc/codecs/lpass-va-macro.c
+@@ -1670,7 +1670,9 @@
+ 	pm_runtime_use_autosuspend(dev);
+ 	pm_runtime_mark_last_busy(dev);
+ 	pm_runtime_set_active(dev);
+-	pm_runtime_enable(dev);
++	ret = devm_pm_runtime_enable(dev);
++	if (ret)
++		goto err_clkout;
+ 
+ 	ret = va_macro_register_fsgen_output(va);
+ 	if (ret)
+--- a/sound/soc/codecs/lpass-rx-macro.c
++++ b/sound/soc/codecs/lpass-rx-macro.c
+@@ -3909,7 +3909,9 @@
+ 	pm_runtime_use_autosuspend(dev);
+ 	pm_runtime_mark_last_busy(dev);
+ 	pm_runtime_set_active(dev);
+-	pm_runtime_enable(dev);
++	ret = devm_pm_runtime_enable(dev);
++	if (ret)
++		goto err_clkout;
+ 
+ 	ret = rx_macro_register_mclk_output(rx);
+ 	if (ret)
+--- a/sound/soc/codecs/lpass-tx-macro.c
++++ b/sound/soc/codecs/lpass-tx-macro.c
+@@ -2362,7 +2362,9 @@
+ 	pm_runtime_use_autosuspend(dev);
+ 	pm_runtime_mark_last_busy(dev);
+ 	pm_runtime_set_active(dev);
+-	pm_runtime_enable(dev);
++	ret = devm_pm_runtime_enable(dev);
++	if (ret)
++		goto err_clkout;
+ 
+ 	ret = tx_macro_register_mclk_output(tx);
+ 	if (ret)
+--- a/sound/soc/codecs/lpass-wsa-macro.c
++++ b/sound/soc/codecs/lpass-wsa-macro.c
+@@ -2815,7 +2815,9 @@
+ 	pm_runtime_use_autosuspend(dev);
+ 	pm_runtime_mark_last_busy(dev);
+ 	pm_runtime_set_active(dev);
+-	pm_runtime_enable(dev);
++	ret = devm_pm_runtime_enable(dev);
++	if (ret)
++		goto err_clkout;
+ 
+ 	ret = wsa_macro_register_mclk_output(wsa);
+ 	if (ret)
