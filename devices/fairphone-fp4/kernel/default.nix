@@ -70,6 +70,7 @@ mobile-nixos.kernel-builder {
     # Microphones: sm6350-mainline/linux PR #11, unmerged as of
     # 2026-10-11, with the FP4 mic bias routing from downstream.
     ./0016-arm64-dts-qcom-sm6350-fp4-add-the-WCD9380-capture-path.patch
+    ./0017-usb-typec-qcom-pmic-typec-log-tx_sig-at-debug-level.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.
