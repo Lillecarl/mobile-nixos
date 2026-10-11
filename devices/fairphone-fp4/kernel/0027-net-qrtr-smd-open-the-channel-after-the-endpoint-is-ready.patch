@@ -15,9 +15,11 @@ such a boot shows the ADSP's 52-byte HELLO on IPCRTR inside the probing
 udev worker and no reply; on a good boot the name service answers
 within 130 us.
 
-Create the endpoint in probe once the QRTR endpoint is registered, and
-drop sends until then. The name service replays its state when it
-answers the remote's HELLO, so nothing that matters is lost. The MHI
+Create the endpoint in probe once the QRTR endpoint is registered. The
+HELLO can arrive while rpmsg_create_ept() is still running, and the
+name service answers it at once, so sends wait for the channel instead
+of dropping. A dropped answer left the ADSP silent on one boot in about
+fifteen. The MHI
 transport had the same race and the same fix ("start MHI channel after
 endpoint creation").
 
@@ -25,7 +27,15 @@ Signed-off-by: Mobile NixOS
 ---
 --- a/net/qrtr/smd.c
 +++ b/net/qrtr/smd.c
-@@ -20,12 +20,9 @@
+@@ -13,6 +13,7 @@
+ struct qrtr_smd_dev {
+ 	struct qrtr_endpoint ep;
+ 	struct rpmsg_endpoint *channel;
++	struct completion channel_ready;
+ 	struct device *dev;
+ };
+ 
+@@ -20,12 +21,9 @@
  static int qcom_smd_qrtr_callback(struct rpmsg_device *rpdev,
  				  void *data, int len, void *priv, u32 addr)
  {
@@ -39,14 +49,23 @@ Signed-off-by: Mobile NixOS
  	rc = qrtr_endpoint_post(&qdev->ep, data, len);
  	if (rc == -EINVAL) {
  		dev_err(qdev->dev, "invalid ipcrouter packet\n");
-@@ -40,13 +37,20 @@
+@@ -40,13 +38,29 @@
  static int qcom_smd_qrtr_send(struct qrtr_endpoint *ep, struct sk_buff *skb)
  {
  	struct qrtr_smd_dev *qdev = container_of(ep, struct qrtr_smd_dev, ep);
-+	struct rpmsg_endpoint *channel = READ_ONCE(qdev->channel);
++	struct rpmsg_endpoint *channel;
  	int rc;
  
-+	/* Not open yet; the reply to the remote's HELLO announces everything. */
++	/*
++	 * The remote's HELLO arrives while rpmsg_create_ept() still runs in
++	 * probe, and the name service answers it at once. Dropping that
++	 * answer leaves the remote silent, so wait for the channel.
++	 */
++	if (!wait_for_completion_timeout(&qdev->channel_ready, HZ)) {
++		rc = -ETIMEDOUT;
++		goto out;
++	}
++	channel = READ_ONCE(qdev->channel);
 +	if (!channel) {
 +		rc = -ENODEV;
 +		goto out;
@@ -61,7 +80,7 @@ Signed-off-by: Mobile NixOS
  
  out:
  	if (rc)
-@@ -58,6 +62,8 @@
+@@ -58,6 +72,8 @@
  
  static int qcom_smd_qrtr_probe(struct rpmsg_device *rpdev)
  {
@@ -70,15 +89,18 @@ Signed-off-by: Mobile NixOS
  	struct qrtr_smd_dev *qdev;
  	int rc;
  
-@@ -65,7 +71,6 @@
+@@ -65,9 +81,9 @@
  	if (!qdev)
  		return -ENOMEM;
  
 -	qdev->channel = rpdev->ept;
  	qdev->dev = &rpdev->dev;
  	qdev->ep.xmit = qcom_smd_qrtr_send;
++	init_completion(&qdev->channel_ready);
  
-@@ -75,6 +80,24 @@
+ 	rc = qrtr_endpoint_register(&qdev->ep, QRTR_EP_NID_AUTO);
+ 	if (rc)
+@@ -75,6 +91,26 @@
  
  	dev_set_drvdata(&rpdev->dev, qdev);
  
@@ -94,16 +116,18 @@ Signed-off-by: Mobile NixOS
 +
 +	ept = rpmsg_create_ept(rpdev, qcom_smd_qrtr_callback, qdev, chinfo);
 +	if (!ept) {
++		complete_all(&qdev->channel_ready);
 +		qrtr_endpoint_unregister(&qdev->ep);
 +		dev_set_drvdata(&rpdev->dev, NULL);
 +		return -ENOMEM;
 +	}
 +	WRITE_ONCE(qdev->channel, ept);
++	complete_all(&qdev->channel_ready);
 +
  	dev_dbg(&rpdev->dev, "Qualcomm SMD QRTR driver probed\n");
  
  	return 0;
-@@ -85,6 +108,7 @@
+@@ -85,6 +121,7 @@
  	struct qrtr_smd_dev *qdev = dev_get_drvdata(&rpdev->dev);
  
  	qrtr_endpoint_unregister(&qdev->ep);
@@ -111,7 +135,7 @@ Signed-off-by: Mobile NixOS
  
  	dev_set_drvdata(&rpdev->dev, NULL);
  }
-@@ -97,7 +121,6 @@
+@@ -97,7 +134,6 @@
  static struct rpmsg_driver qcom_smd_qrtr_driver = {
  	.probe = qcom_smd_qrtr_probe,
  	.remove = qcom_smd_qrtr_remove,
