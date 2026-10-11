@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: soundwire: qcom: take the interrupt trigger type from DT
+
+The driver requests its interrupt with IRQF_TRIGGER_RISING, while
+every Qualcomm DT describes it as IRQ_TYPE_LEVEL_HIGH. The request
+rewrites the mapping's trigger type, so a second probe fails:
+
+  irq: type mismatch, failed to map hwirq-329 for interrupt-controller@17a00000!
+  qcom-soundwire 3210000.soundwire: Failed to request soundwire irq
+
+A second probe happens after every ADSP restart, when the LPASS macros
+that clock the controller come back. Drop the flag and use the type
+from DT. IRQF_ONESHOT keeps the line masked until the threaded handler
+has cleared the status.
+
+Signed-off-by: Mobile NixOS
+---
+--- a/drivers/soundwire/qcom.c
++++ b/drivers/soundwire/qcom.c
+@@ -1624,9 +1624,12 @@
+ 
+ 	ctrl->reg_read(ctrl, SWRM_COMP_HW_VERSION, &ctrl->version);
+ 
++	/*
++	 * Take the trigger type from DT. A flag here rewrites the mapping, and
++	 * the next probe then fails with "irq: type mismatch".
++	 */
+ 	ret = devm_request_threaded_irq(dev, ctrl->irq, NULL,
+ 					qcom_swrm_irq_handler,
+-					IRQF_TRIGGER_RISING |
+ 					IRQF_ONESHOT,
+ 					"soundwire", ctrl);
+ 	if (ret) {

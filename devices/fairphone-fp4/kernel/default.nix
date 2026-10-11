@@ -75,6 +75,7 @@ mobile-nixos.kernel-builder {
     ./0019-ASoC-qcom-q6asm-capture-24-bit-PCM-in-32-bit-words.patch
     ./0020-ASoC-qcom-sm8250-pin-the-codec-DMA-backends-to-S24_LE.patch
     ./0021-ASoC-qcom-q6dsp-lpass-clocks-link-the-clock-consumers.patch
+    ./0022-soundwire-qcom-take-the-interrupt-trigger-type-from-DT.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.
