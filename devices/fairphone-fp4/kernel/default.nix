@@ -85,6 +85,7 @@ mobile-nixos.kernel-builder {
     # Speaker amplifier DSP path, step by step (fp4-nixos todo/sound.md).
     ./0029-ASoC-qcom-q6afe-read-and-write-module-parameters-on-a-port.patch
     ./0030-ASoC-qcom-q6afe-add-a-debugfs-file-for-module-parameters.patch
+    ./0031-ASoC-qcom-q6core-register-custom-topologies.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.
