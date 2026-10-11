@@ -475,6 +475,15 @@ class Tasks::SwitchRoot < SingletonTask
   def selected_generation()
     return @selected_generation if @selected_generation
 
+    # Stage-0 already ran the menu and named the generation on the
+    # cmdline. Its kexec cmdline never carries `[s_]kip_initramfs`, so
+    # "boot as recovery" devices would otherwise show the menu again.
+    if System.cmdline().include?("mobile-nixos.kexec=yes")
+      @selected_generation = NixOSGeneration.new(default_selection_path())
+      Tasks::Splash.instance.quit("Continuing to stage-2")
+      return @selected_generation
+    end
+
     if Hal::Recovery.wants_recovery?
       Tasks::Splash.instance.quit("Continuing to recovery menu")
       # On "boot as recovery" devices the recovery menu *is* the normal
