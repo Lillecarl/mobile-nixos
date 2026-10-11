@@ -1,0 +1,135 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: ASoC: codecs: aw882xx: reach the DSP module through q6afe
+
+The vendor driver expects the downstream q6afe to register a function
+table (aw_reg_fae_func()). Nothing registers it on mainline, so every
+DSP access fails, and the readiness loops are disabled.
+
+Call the mainline q6afe helpers instead: the RX module 0x10013D01 on
+QUINARY_MI2S_RX, and the TX module 0x10013D00 on QUINARY_MI2S_TX.
+The DSP is ready when the RX port runs topology 0x1000FF01. Restore
+the three tries the vendor code makes before it gives up.
+
+Signed-off-by: Mobile NixOS
+---
+--- a/sound/soc/codecs/aw882xx/awinic_dsp.c
++++ b/sound/soc/codecs/aw882xx/awinic_dsp.c
+@@ -19,7 +19,7 @@
+ #include <linux/device.h>
+ #include <linux/kernel.h>
+ #include <linux/of.h>
+-#include <sound/aw882xx_afe.h>
++#include "../../qcom/qdsp6/q6afe.h"
+ #include "aw882xx.h"
+ #include "awinic_cali.h"
+ #include "awinic_monitor.h"
+@@ -56,12 +56,6 @@
+ };
+ 
+ 
+-static struct aw_afe_func *aw_afe_fn;
+-void aw_reg_fae_func(struct aw_afe_func *fn)
+-{
+-	aw_afe_fn = fn;
+-}
+-EXPORT_SYMBOL(aw_reg_fae_func);
+ /***************dsp communicate**************/
+ #ifdef AW_MTK_PLATFORM
+ extern int mtk_spk_send_ipi_buf_to_dsp(void *data_buffer, uint32_t data_size);
+@@ -73,30 +67,64 @@
+ extern int aw_send_afe_rx_module_enable(void *buf, int size);
+ extern int aw_send_afe_tx_module_enable(void *buf, int size);
+ #else
++/* Mainline q6afe. The TX module needs a QUINARY_MI2S_TX DAI in the card. */
++#define AFE_MODULE_ID_AWDSP_TX	0x10013D00
++#define AFE_MODULE_ID_AWDSP_RX	0x10013D01
++#define AFE_PORT_ID_AWDSP_TX	0x1017
++
+ static int afe_get_topology(int port_id)
+ {
+-	if (!aw_afe_fn)
++	struct q6afe_port *port = q6afe_port_get_by_port_id(port_id);
++	u32 topology;
++
++	if (!port)
+ 		return -ENODEV;
+-	return aw_afe_fn->afe_get_topology(port_id);
++	topology = q6afe_port_get_topology(port);
++	q6afe_port_put(port);
++
++	return topology;
+ }
+-static int aw_send_afe_cal_apr(uint32_t param_id,
+-	void *buf, int cmd_size, bool write)
++
++static int aw_afe_param(u16 port_id, u32 module_id, u32 param_id,
++			void *buf, int size, bool write)
+ {
+-	if (!aw_afe_fn)
++	struct q6afe_port *port = q6afe_port_get_by_port_id(port_id);
++	int ret;
++
++	if (!port)
+ 		return -ENODEV;
+-	return aw_afe_fn->aw_send_afe_cal_apr(param_id,buf,cmd_size,write);
++	if (write)
++		ret = q6afe_port_set_module_param(port, module_id, param_id,
++						  buf, size);
++	else
++		ret = q6afe_port_get_module_param(port, module_id, param_id,
++						  buf, size);
++	q6afe_port_put(port);
++
++	return ret < 0 ? ret : 0;
+ }
+-static int aw_send_afe_rx_module_enable(void *buf, int size)
++
++static int aw_send_afe_cal_apr(uint32_t param_id,
++	void *buf, int cmd_size, bool write)
+ {
+-	if (!aw_afe_fn)
+-		return -ENODEV;
+-	return aw_afe_fn->aw_send_afe_rx_module_enable(buf,size);
++	if (param_id == AFE_PARAM_ID_AWDSP_TX_SET_ENABLE)
++		return aw_afe_param(AFE_PORT_ID_AWDSP_TX, AFE_MODULE_ID_AWDSP_TX,
++				    param_id, buf, cmd_size, write);
++
++	return aw_afe_param(AFE_PORT_ID_AWDSP_RX, AFE_MODULE_ID_AWDSP_RX,
++			    param_id, buf, cmd_size, write);
+ }
++
++static int aw_send_afe_rx_module_enable(void *buf, int size)
++{
++	return aw_send_afe_cal_apr(AFE_PARAM_ID_AWDSP_RX_SET_ENABLE,
++				   buf, size, true);
++}
++
+ static int aw_send_afe_tx_module_enable(void *buf, int size)
+ {
+-	if (!aw_afe_fn)
+-		return -ENODEV;
+-	return aw_afe_fn->aw_send_afe_tx_module_enable(buf,size);
++	return aw_send_afe_cal_apr(AFE_PARAM_ID_AWDSP_TX_SET_ENABLE,
++				   buf, size, true);
+ }
+ #endif
+ 
+@@ -337,7 +365,7 @@
+ 	if (ret < 0)
+ 		return ret;
+ 
+-	while (false /*try < AW_DSP_TRY_TIME*/) {
++	while (try < AW_DSP_TRY_TIME) {
+ 		if (aw_check_dsp_ready()) {
+ 			mutex_lock(&g_dsp_lock);
+ 			ret = aw_send_afe_cal_apr(param_id, data,
+@@ -364,7 +392,7 @@
+ 	if (ret < 0)
+ 		return ret;
+ 
+-	while (false /*try < AW_DSP_TRY_TIME*/) {
++	while (try < AW_DSP_TRY_TIME) {
+ 		if (aw_check_dsp_ready()) {
+ 			mutex_lock(&g_dsp_lock);
+ 			ret = aw_send_afe_cal_apr(param_id, data,
