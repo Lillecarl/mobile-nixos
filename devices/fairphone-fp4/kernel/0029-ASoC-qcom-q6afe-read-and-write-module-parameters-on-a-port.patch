@@ -1,0 +1,249 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: ASoC: qcom: q6afe: read and write module parameters on a port
+
+q6afe can set the parameters it needs for port setup, but it cannot
+read a parameter, and other drivers cannot reach a module in the
+port's topology. A speaker amplifier with a DSP protection module
+(Awinic AW882xx on the Fairphone 4) needs both.
+
+Send AFE_PORT_CMD_GET_PARAM_V2 in-band (mem_map_handle 0). The DSP
+then answers with AFE_PORT_CMDRSP_GET_PARAM_V2, which carries a
+status, the parameter header and the data. Keep the answer on the
+port until the waiter takes it, and reject an answer whose module or
+parameter id does not match the request.
+
+Export q6afe_port_get_module_param() and q6afe_port_set_module_param().
+
+Signed-off-by: Mobile NixOS
+---
+--- a/sound/soc/qcom/qdsp6/q6afe.c
++++ b/sound/soc/qcom/qdsp6/q6afe.c
+@@ -28,6 +28,7 @@
+ #define AFE_PORT_CMD_DEVICE_START	0x000100E5
+ #define AFE_PORT_CMD_DEVICE_STOP	0x000100E6
+ #define AFE_PORT_CMD_SET_PARAM_V2	0x000100EF
++#define AFE_PORT_CMD_GET_PARAM_V2	0x000100F0
+ #define AFE_SVC_CMD_SET_PARAM		0x000100f3
+ #define AFE_PORT_CMDRSP_GET_PARAM_V2	0x00010106
+ #define AFE_PARAM_ID_HDMI_CONFIG	0x00010210
+@@ -418,6 +419,24 @@
+ 	u32 mem_map_handle;
+ } __packed;
+ 
++/* mem_map_handle 0 asks the DSP to return the data in the response. */
++struct afe_port_cmd_get_param_v2 {
++	u16 port_id;
++	u16 payload_size;
++	u32 payload_address_lsw;
++	u32 payload_address_msw;
++	u32 mem_map_handle;
++	u32 module_id;
++	u32 param_id;
++	struct afe_port_param_data_v2 param_hdr;
++} __packed;
++
++struct afe_port_cmdrsp_get_param_v2 {
++	u32 status;
++	struct afe_port_param_data_v2 param_hdr;
++	u8 data[];
++} __packed;
++
+ struct afe_param_id_hdmi_multi_chan_audio_cfg {
+ 	u32 hdmi_cfg_minor_version;
+ 	u16 datatype;
+@@ -638,6 +657,9 @@
+ 	union afe_port_config port_cfg;
+ 	struct afe_param_id_slot_mapping_cfg *scfg;
+ 	struct aprv2_ibasic_rsp_result_t result;
++	/* Under afe->port_list_lock: the callback fills it, the getter takes it. */
++	struct afe_port_cmdrsp_get_param_v2 *get_rsp;
++	size_t get_rsp_size;
+ 	int token;
+ 	int id;
+ 	int cfg_type;
+@@ -943,8 +965,35 @@
+ 	afe = port->afe;
+ 	scoped_guard(spinlock_irqsave, &afe->port_list_lock)
+ 		list_del(&port->node);
++	kfree(port->get_rsp);
+ 	kfree(port->scfg);
+ 	kfree(port);
++}
++
++static void q6afe_port_store_get_rsp(struct q6afe_port *port,
++				     const void *payload, size_t size)
++{
++	struct afe_port_cmdrsp_get_param_v2 *rsp;
++
++	rsp = kmemdup(payload, size, GFP_ATOMIC);
++	scoped_guard(spinlock_irqsave, &port->afe->port_list_lock) {
++		swap(port->get_rsp, rsp);
++		port->get_rsp_size = size;
++	}
++	kfree(rsp);
++}
++
++static struct afe_port_cmdrsp_get_param_v2 *
++q6afe_port_take_get_rsp(struct q6afe_port *port, size_t *size)
++{
++	struct afe_port_cmdrsp_get_param_v2 *rsp;
++
++	guard(spinlock_irqsave)(&port->afe->port_list_lock);
++	rsp = port->get_rsp;
++	*size = port->get_rsp_size;
++	port->get_rsp = NULL;
++
++	return rsp;
+ }
+ 
+ static struct q6afe_port *q6afe_find_port(struct q6afe *afe, int token)
+@@ -982,6 +1031,7 @@
+ 		}
+ 		switch (res->opcode) {
+ 		case AFE_PORT_CMD_SET_PARAM_V2:
++		case AFE_PORT_CMD_GET_PARAM_V2:
+ 		case AFE_PORT_CMD_DEVICE_STOP:
+ 		case AFE_PORT_CMD_DEVICE_START:
+ 		case AFE_SVC_CMD_SET_PARAM:
+@@ -1011,6 +1061,18 @@
+ 		afe->result.status = 0;
+ 		wake_up(&afe->wait);
+ 		break;
++	case AFE_PORT_CMDRSP_GET_PARAM_V2:
++		if (data->payload_size < sizeof(u32))
++			break;
++		port = q6afe_find_port(afe, hdr->token);
++		if (!port)
++			break;
++		q6afe_port_store_get_rsp(port, data->payload, data->payload_size);
++		port->result.opcode = AFE_PORT_CMD_GET_PARAM_V2;
++		port->result.status = *(const u32 *)data->payload;
++		wake_up(&port->wait);
++		kref_put(&port->refcount, q6afe_port_free);
++		break;
+ 	default:
+ 		break;
+ 	}
+@@ -1129,7 +1191,7 @@
+ 			       psize, port->token);
+ }
+ 
+-static int q6afe_port_set_param_v2(struct q6afe_port *port, void *data,
++static int q6afe_port_set_param_v2(struct q6afe_port *port, const void *data,
+ 				   int param_id, int module_id, int psize)
+ {
+ 	struct afe_port_cmd_set_param_v2 *param;
+@@ -1176,6 +1238,99 @@
+ 	return ret;
+ }
+ 
++/**
++ * q6afe_port_set_module_param() - Set a parameter of a module on a port
++ *
++ * @port: AFE port
++ * @module_id: module in the port's topology
++ * @param_id: parameter of that module
++ * @data: parameter payload
++ * @size: payload size in bytes
++ *
++ * Return: 0 on success, a negative error code otherwise
++ */
++int q6afe_port_set_module_param(struct q6afe_port *port, u32 module_id,
++				u32 param_id, const void *data, size_t size)
++{
++	if (size > U16_MAX)
++		return -EINVAL;
++
++	return q6afe_port_set_param_v2(port, data, param_id, module_id, size);
++}
++EXPORT_SYMBOL_GPL(q6afe_port_set_module_param);
++
++/**
++ * q6afe_port_get_module_param() - Read a parameter of a module on a port
++ *
++ * @port: AFE port
++ * @module_id: module in the port's topology
++ * @param_id: parameter of that module
++ * @data: buffer for the parameter payload
++ * @size: buffer size in bytes, sent to the DSP as the expected size
++ *
++ * Return: the number of bytes copied to @data, or a negative error code
++ */
++int q6afe_port_get_module_param(struct q6afe_port *port, u32 module_id,
++				u32 param_id, void *data, size_t size)
++{
++	struct afe_port_cmdrsp_get_param_v2 *rsp;
++	struct afe_port_cmd_get_param_v2 *param;
++	struct q6afe *afe = port->afe;
++	struct apr_pkt *pkt;
++	int ret, pkt_size = APR_HDR_SIZE + sizeof(*param);
++	size_t rsp_size;
++
++	if (size > U16_MAX - sizeof(param->param_hdr))
++		return -EINVAL;
++
++	void *p __free(kfree) = kzalloc(pkt_size, GFP_KERNEL);
++	if (!p)
++		return -ENOMEM;
++
++	pkt = p;
++	param = p + APR_HDR_SIZE;
++
++	pkt->hdr.hdr_field = APR_HDR_FIELD(APR_MSG_TYPE_SEQ_CMD,
++					   APR_HDR_LEN(APR_HDR_SIZE),
++					   APR_PKT_VER);
++	pkt->hdr.pkt_size = pkt_size;
++	pkt->hdr.src_port = 0;
++	pkt->hdr.dest_port = 0;
++	pkt->hdr.token = port->token;
++	pkt->hdr.opcode = AFE_PORT_CMD_GET_PARAM_V2;
++
++	param->port_id = port->id;
++	param->payload_size = sizeof(param->param_hdr) + size;
++	param->module_id = module_id;
++	param->param_id = param_id;
++	param->param_hdr.module_id = module_id;
++	param->param_hdr.param_id = param_id;
++	param->param_hdr.param_size = size;
++
++	kfree(q6afe_port_take_get_rsp(port, &rsp_size));
++	ret = afe_apr_send_pkt(afe, pkt, port, AFE_PORT_CMD_GET_PARAM_V2);
++	rsp = q6afe_port_take_get_rsp(port, &rsp_size);
++	void *r __free(kfree) = rsp;
++	if (ret) {
++		dev_err(afe->dev, "AFE get param 0x%x/0x%x on port 0x%x failed %d\n",
++			module_id, param_id, port->id, ret);
++		return ret;
++	}
++	if (!rsp)
++		return -ENOMEM;
++	/* A late answer to a timed-out request carries other ids. */
++	if (rsp_size < sizeof(*rsp) || rsp->param_hdr.module_id != module_id ||
++	    rsp->param_hdr.param_id != param_id)
++		return -EPROTO;
++
++	size = min3(size, rsp_size - sizeof(*rsp),
++		    (size_t)rsp->param_hdr.param_size);
++	memcpy(data, rsp->data, size);
++
++	return size;
++}
++EXPORT_SYMBOL_GPL(q6afe_port_get_module_param);
++
+ static int q6afe_port_set_lpass_clock(struct q6afe_port *port,
+ 				 struct afe_clk_cfg *cfg)
+ {
+--- a/sound/soc/qcom/qdsp6/q6afe.h
++++ b/sound/soc/qcom/qdsp6/q6afe.h
+@@ -250,6 +250,10 @@
+ int q6afe_port_start(struct q6afe_port *port);
+ int q6afe_port_stop(struct q6afe_port *port);
+ void q6afe_port_put(struct q6afe_port *port);
++int q6afe_port_set_module_param(struct q6afe_port *port, u32 module_id,
++				u32 param_id, const void *data, size_t size);
++int q6afe_port_get_module_param(struct q6afe_port *port, u32 module_id,
++				u32 param_id, void *data, size_t size);
+ int q6afe_get_port_id(int index);
+ void q6afe_usb_port_prepare(struct q6afe_port *port,
+ 			    struct q6afe_usb_cfg *cfg);

@@ -82,6 +82,9 @@ mobile-nixos.kernel-builder {
     ./0026-ASoC-codecs-wcd938x-reset-the-codec-when-its-peripherals-go.patch
     ./0027-net-qrtr-smd-open-the-channel-after-the-endpoint-is-ready.patch
     ./0028-rpmsg-glink-set-up-the-endpoint-before-opening-the-channel.patch
+    # Speaker amplifier DSP path, step by step (fp4-nixos todo/sound.md).
+    ./0029-ASoC-qcom-q6afe-read-and-write-module-parameters-on-a-port.patch
+    ./0030-ASoC-qcom-q6afe-add-a-debugfs-file-for-module-parameters.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.
