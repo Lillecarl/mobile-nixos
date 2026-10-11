@@ -1,0 +1,90 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: ASoC: qcom: q6dsp-lpass-clocks: link the clock consumers
+
+The q6afe clock controller sits under the remoteproc's glink-edge node.
+When the remoteproc driver binds, that subtree has no devices yet, so
+fw_devlink marks it NOT_DEVICE and moves its consumers to the
+remoteproc device. The LPASS macros and the LPI pinctrl then depend on
+the remoteproc, which stays bound across an ADSP restart.
+
+On an ADSP restart the clock controller goes away while its consumers
+still hold prepared clocks ("clk_unregister: unregistering prepared
+clock: LPASS_HW_MACRO"). The macros cannot resume ("va_macro: unable
+to prepare mclk"), the SoundWire masters stay suspended, and the codec
+fails every later probe with -EBUSY, so the sound card never returns.
+
+Add managed device links from each node that takes a clock from this
+controller to the controller device. The consumers then unbind before
+the clocks go away, and probe again when the ADSP is back.
+
+Signed-off-by: Mobile NixOS
+---
+--- a/sound/soc/qcom/qdsp6/q6dsp-lpass-clocks.c
++++ b/sound/soc/qcom/qdsp6/q6dsp-lpass-clocks.c
+@@ -8,6 +8,7 @@
+ #include <linux/device.h>
+ #include <linux/platform_device.h>
+ #include <linux/of.h>
++#include <linux/of_platform.h>
+ #include <linux/slab.h>
+ #include <dt-bindings/sound/qcom,q6dsp-lpass-ports.h>
+ #include "q6dsp-lpass-clocks.h"
+@@ -126,6 +127,44 @@
+ 	return ERR_PTR(-ENOENT);
+ }
+ 
++/*
++ * This provider lives under the remoteproc's glink-edge node, which has no
++ * device when the remoteproc driver binds. fw_devlink then links the clock
++ * consumers to the remoteproc device, which stays bound across an ADSP
++ * restart. The consumers keep handles to unregistered clocks and never
++ * recover. Link them to this device instead: they unbind before the clocks
++ * go away and probe again when the ADSP is back.
++ */
++static void q6dsp_clock_link_consumers(struct device *dev)
++{
++	struct of_phandle_iterator it;
++	struct platform_device *cpdev;
++	struct device_node *np;
++	bool uses;
++	int err;
++
++	for_each_node_with_property(np, "clocks") {
++		uses = false;
++		of_for_each_phandle(&it, err, np, "clocks", "#clock-cells", 0) {
++			if (it.node == dev->of_node) {
++				uses = true;
++				of_node_put(it.node);
++				break;
++			}
++		}
++		if (!uses)
++			continue;
++
++		cpdev = of_find_device_by_node(np);
++		if (!cpdev)
++			continue;
++
++		if (!device_link_add(&cpdev->dev, dev, DL_FLAG_AUTOPROBE_CONSUMER))
++			dev_warn(dev, "failed to link consumer %pOF\n", np);
++		put_device(&cpdev->dev);
++	}
++}
++
+ int q6dsp_clock_dev_probe(struct platform_device *pdev)
+ {
+ 	struct q6dsp_cc *cc;
+@@ -174,6 +213,12 @@
+ 			return ret;
+ 	}
+ 
++	/*
++	 * Before the provider: a consumer that binds in between gets a link
++	 * that is never activated, and is not unbound with this device.
++	 */
++	q6dsp_clock_link_consumers(dev);
++
+ 	ret = devm_of_clk_add_hw_provider(dev, q6dsp_of_clk_hw_get, cc);
+ 	if (ret)
+ 		return ret;
