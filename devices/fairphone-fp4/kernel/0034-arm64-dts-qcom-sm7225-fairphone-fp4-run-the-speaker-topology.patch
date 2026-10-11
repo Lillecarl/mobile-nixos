@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: arm64: dts: qcom: sm7225-fairphone-fp4: run the speaker topology
+
+Register the two AW88264 topologies with the ADSP and start the
+QUINARY_MI2S_RX speaker port with 0x1000FF01, as the stock audio HAL
+does. The bytes come from the stock Global_cal.acdb.
+
+Signed-off-by: Mobile NixOS
+---
+--- a/arch/arm64/boot/dts/qcom/sm7225-fairphone-fp4.dts
++++ b/arch/arm64/boot/dts/qcom/sm7225-fairphone-fp4.dts
+@@ -1501,12 +1501,28 @@
+ 	cd-gpios = <&tlmm 94 GPIO_ACTIVE_LOW>;
+ 
+ 	status = "okay";
++};
++
++/*
++ * The AW88264 speaker protection runs on the ADSP as modules of two custom
++ * topologies: 0x1000FF01 (RX, module 0x10013D01) and 0x1000FF00 (TX, module
++ * 0x10013D00, instance 0x8000). The bytes are the ADSP's little-endian
++ * topology buffer, as in the stock Global_cal.acdb: a count, then per
++ * topology version 2, id, config, module count and modules.
++ */
++&q6afe {
++	qcom,custom-topologies = [02 00 00 00
++		02 00 00 00 01 ff 00 10 02 00 00 00 01 00 00 00
++		01 3d 01 10 00 00 01 00
++		02 00 00 00 00 ff 00 10 02 00 00 00 01 00 00 00
++		00 3d 01 10 00 80 01 00];
+ };
+ 
+ &q6afedai {
+ 	dai@127 {
+ 		reg = <QUINARY_MI2S_RX>;
+ 		qcom,sd-lines = <0>;
++		qcom,topology-id = <0x1000ff01>;
+ 	};
+ };
+ 
