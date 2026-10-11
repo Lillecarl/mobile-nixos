@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: soundwire: qcom: keep runtime PM sane across a rebind
+
+The controller unbinds and probes again when the LPASS macro that
+clocks it comes back after an ADSP restart. Two things break the
+second probe:
+
+- Probe enables runtime PM and remove never disables it, so the second
+  probe logs "Unbalanced pm_runtime_enable!" and pm_runtime_set_active()
+  fails. Use devm_pm_runtime_enable().
+
+- A runtime resume that failed while the clocks were gone leaves a
+  runtime PM error, which only pm_runtime_set_active() clears. Probe
+  requests the wake interrupt before that, so the wake handler gets
+  -EINVAL from pm_runtime_get_sync() and returns IRQ_NONE:
+
+    qcom-soundwire 3230000.soundwire: pm_runtime_get_sync failed in qcom_swrm_wake_irq_handler, ret -22
+
+  and the codec on that bus never enumerates ("Initialization not
+  complete"). Mark the device active right after its clock is enabled.
+
+Signed-off-by: Mobile NixOS
+---
+--- a/drivers/soundwire/qcom.c
++++ b/drivers/soundwire/qcom.c
+@@ -1589,6 +1589,12 @@
+ 	}
+ 
+ 	clk_prepare_enable(ctrl->hclk);
++	/*
++	 * Before the interrupts: a resume that failed in a previous binding
++	 * leaves a runtime PM error, and the wake handler then gets -EINVAL
++	 * from pm_runtime_get_sync() and returns IRQ_NONE until it is cleared.
++	 */
++	pm_runtime_set_active(dev);
+ 
+ 	ctrl->dev = dev;
+ 	dev_set_drvdata(&pdev->dev, ctrl);
+@@ -1677,8 +1683,9 @@
+ 	pm_runtime_set_autosuspend_delay(dev, 3000);
+ 	pm_runtime_use_autosuspend(dev);
+ 	pm_runtime_mark_last_busy(dev);
+-	pm_runtime_set_active(dev);
+-	pm_runtime_enable(dev);
++	ret = devm_pm_runtime_enable(dev);
++	if (ret)
++		goto err_master_add;
+ 
+ #ifdef CONFIG_DEBUG_FS
+ 	ctrl->debugfs = debugfs_create_dir("qualcomm-sdw", ctrl->bus.debugfs);
