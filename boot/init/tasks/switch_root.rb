@@ -87,7 +87,7 @@ class Tasks::SwitchRoot < SingletonTask
       log("About to kexec...")
 
       # Before the snapshot, so its dmesg records which DTB was chosen.
-      dtb_arg = maybe_dtb()
+      dtb_path = maybe_dtb()
 
       begin
         keep_pstore_records()
@@ -134,14 +134,9 @@ class Tasks::SwitchRoot < SingletonTask
 
       System.run(
         "kexec", "--load",
-        # kexec-tools uses kexec_file_load by default. On arm64 that
-        # syscall takes no DTB, so --dtb is ignored: the new kernel gets
-        # this kernel's FDT, i.e. the boot.img DTB. `--kexec-syscall`
-        # would honour --dtb, but on the Fairphone 4 its boots come up
-        # without USB or display.
         generation_file("kernel"),
         "--initrd=#{generation_file("initrd")}",
-        *[dtb_arg].compact(),
+        *(dtb_path ? ["--dtb=#{dtb_path}"] : []),
         "--command-line",
         [
           ["init", selected_generation.path("init", readlink: true)].join("="),
@@ -149,6 +144,11 @@ class Tasks::SwitchRoot < SingletonTask
           # For the time being, the flag is the whole string, not the value yes to that key.
           "mobile-nixos.kexec=yes",
           "mobile-nixos.generation=#{selected_generation.path}",
+          # kexec-tools uses kexec_file_load by default. On arm64 that
+          # syscall takes no DTB and --dtb is ignored. A kernel with the
+          # kexec.dtb patch reads the DTB from this path instead; others
+          # hand over their own boot FDT.
+          *(dtb_path ? ["kexec.dtb=#{dtb_path}"] : []),
           File.read(generation_file("kernel-params")),
           *forwarded_cmdline(),
         ].join(" ")
@@ -180,8 +180,8 @@ class Tasks::SwitchRoot < SingletonTask
       forwarded
     end
 
-    # If the system build exports a DTB file name to load, return the appropriate
-    # command-line argument for `kexec`. Otherwise nil.
+    # If the system build exports a DTB file name to load, return the path
+    # of the DTB prepared for the next kernel. Otherwise nil.
     def maybe_dtb()
       log("Looking for a DTB file...")
 
@@ -214,7 +214,7 @@ class Tasks::SwitchRoot < SingletonTask
 
       if File.exist?(file)
         log("  DTB: file `#{file}` found")
-        "--dtb=#{forward_fdt_bootloader_info(file)}"
+        forward_fdt_bootloader_info(file)
       else
         log("  DTB: file `#{file}` not found... skipping DTB mapping")
         nil
@@ -224,10 +224,16 @@ class Tasks::SwitchRoot < SingletonTask
     # Given a path to a DTB file, merges required properties that the bootloader
     # has setup. It will additionally merge optional properties.
     def forward_fdt_bootloader_info(path)
+      # fdtgrep matches exact paths: "/memory" misses "memory@80000000",
+      # and the next kernel then boots with the DTB's zero-size memory.
+      memory_nodes = Dir.glob("/proc/device-tree/memory*")
+        .map { |entry| "/#{File.basename(entry)}" }
+        .select { |node| node == "/memory" || node[0, 8] == "/memory@" }
+      nodes = (Configuration["stage-0"]["forward"]["nodes"] + memory_nodes).uniq
       args = [
         "--print-header",
         "--copy-dtb", path,
-        Configuration["stage-0"]["forward"]["nodes"].map {|path| [ "--forward-node", path] },
+        nodes.map {|path| [ "--forward-node", path] },
         Configuration["stage-0"]["forward"]["props"].map {|pair| [ "--forward-prop", *pair] },
       ].flatten
       log(" $ fdt-forward #{args.shelljoin}")
