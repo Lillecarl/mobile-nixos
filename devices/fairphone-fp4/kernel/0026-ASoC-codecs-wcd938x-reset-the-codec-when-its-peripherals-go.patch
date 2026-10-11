@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: ASoC: codecs: wcd938x: reset the codec when its peripherals go
+
+After an ADSP restart the LPASS macros and SoundWire masters probe
+again, and the codec's SoundWire peripherals are created anew. The
+codec platform device stays bound, though, and only its probe pulses
+the reset line. The codec keeps its state from the old bus and never
+attaches to the new master, so the next component probe times out:
+
+  wcd9380-codec sdw:3:0:0217:010d:00:3: Initialization not complete
+  snd-sm8250 sound: ASoC: failed to instantiate card -110
+
+Reset the codec in the component master unbind. That runs when the
+peripherals go away, so the codec enumerates fresh on the new bus.
+
+Signed-off-by: Mobile NixOS
+---
+--- a/sound/soc/codecs/wcd938x.c
++++ b/sound/soc/codecs/wcd938x.c
+@@ -3438,6 +3438,14 @@
+ 	put_device(wcd938x->txdev);
+ 	put_device(wcd938x->rxdev);
+ 	component_unbind_all(dev, wcd938x);
++
++	/*
++	 * The SoundWire peripherals went away with their master, e.g. after
++	 * an ADSP restart. Only probe resets the codec, so without this it
++	 * never attaches to the new master, and the next component probe
++	 * times out waiting for the TX device ("Initialization not complete").
++	 */
++	wcd938x_reset(wcd938x);
+ }
+ 
+ static const struct component_master_ops wcd938x_comp_ops = {
