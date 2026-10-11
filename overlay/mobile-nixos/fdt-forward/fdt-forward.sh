@@ -19,14 +19,17 @@ set -u
 PATH="@PATH@:$PATH"
 
 
+# No `--sort`: node order is meaningful. ASoC probes a card's DAI links
+# in DT order, and sorting them breaks the Fairphone 4 card (-ENODEV).
+
 # shellcheck disable=2120
 to_dts() {
-	dtc --sort -I dtb -O dts "$@"
+	dtc -I dtb -O dts "$@"
 }
 
 # shellcheck disable=2120
 to_dtb() {
-	dtc --sort -I dts -O dtb "$@"
+	dtc -I dts -O dtb "$@"
 }
 
 # Functions with `__` prefixed names are expected to
