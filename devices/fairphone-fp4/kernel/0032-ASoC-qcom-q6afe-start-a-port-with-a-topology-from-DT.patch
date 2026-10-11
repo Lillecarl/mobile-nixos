@@ -1,0 +1,269 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: ASoC: qcom: q6afe: start a port with a topology from DT
+
+Some ports need a custom topology: on the Fairphone 4 the speaker port
+runs the Awinic AW882xx protection module, which exists only in the
+OEM topology 0x1000FF01.
+
+Read "qcom,topology-id" from a DAI node and "qcom,custom-topologies"
+(the ADSP topology buffer, raw bytes) from the q6afe node. Before the
+port configuration, q6afe_port_start() registers the buffer with AVCS
+once per ADSP boot, sends AFE_PARAM_ID_DEREGISTER_TOPOLOGY and then
+AFE_PARAM_ID_SET_TOPOLOGY, as downstream does. Without the deregister,
+a port not yet stopped since the ADSP booted rejects the set with
+ADSP_EBADPARAM. A failure is logged and the port starts with the
+default topology.
+
+Export q6afe_port_get_by_port_id() and q6afe_port_get_topology(), so a
+codec driver can reach the module while the port runs.
+
+Signed-off-by: Mobile NixOS
+---
+--- a/sound/soc/qcom/qdsp6/q6afe.c
++++ b/sound/soc/qcom/qdsp6/q6afe.c
+@@ -35,6 +35,9 @@
+ #define AFE_PORT_CMDRSP_GET_PARAM_V2	0x00010106
+ #define AFE_PARAM_ID_HDMI_CONFIG	0x00010210
+ #define AFE_MODULE_AUDIO_DEV_INTERFACE	0x0001020C
++#define AFE_PARAM_ID_SET_TOPOLOGY	0x0001025A
++#define AFE_PARAM_ID_DEREGISTER_TOPOLOGY	0x000102E8
++#define AFE_API_VERSION_TOPOLOGY_V1	1
+ #define AFE_MODULE_TDM			0x0001028A
+ 
+ #define AFE_PARAM_ID_CDC_SLIMBUS_SLAVE_CFG 0x00010235
+@@ -389,7 +392,17 @@
+ 	struct dentry *debugfs;
+ 	struct mutex dbg_lock;
+ 	char *dbg_result;
++	const void *custom_topologies;
++	int custom_topologies_size;
++	bool custom_topologies_registered;
+ };
++
++static struct q6afe *g_afe;
++
++struct afe_param_id_set_topology_cfg {
++	u32 minor_version;
++	u32 topology_id;
++} __packed;
+ 
+ struct afe_port_cmd_device_start {
+ 	u16 port_id;
+@@ -665,6 +678,9 @@
+ 	/* Under afe->port_list_lock: the callback fills it, the getter takes it. */
+ 	struct afe_port_cmdrsp_get_param_v2 *get_rsp;
+ 	size_t get_rsp_size;
++	u32 topology;
++	/* The topology the running port uses, 0 while stopped. */
++	u32 active_topology;
+ 	int token;
+ 	int id;
+ 	int cfg_type;
+@@ -1478,6 +1494,7 @@
+ 	ret = afe_apr_send_pkt(afe, pkt, port, AFE_PORT_CMD_DEVICE_STOP);
+ 	if (ret)
+ 		dev_err(afe->dev, "AFE close failed %d\n", ret);
++	port->active_topology = 0;
+ 
+ 	return ret;
+ }
+@@ -1823,7 +1840,81 @@
+ 		dma_cfg->active_channels_mask = (1 << cfg->num_channels) - 1;
+ }
+ EXPORT_SYMBOL_GPL(q6afe_cdc_dma_port_prepare);
++
++/*
++ * A port without its topology still plays through the default one, so a
++ * failure here is logged and the port starts anyway.
++ */
++static void q6afe_port_send_topology(struct q6afe_port *port)
++{
++	struct afe_param_id_set_topology_cfg cfg = {
++		.minor_version = AFE_API_VERSION_TOPOLOGY_V1,
++		.topology_id = port->topology,
++	};
++	struct q6afe *afe = port->afe;
++	int ret;
++
++	/* The ADSP forgets them on restart, and q6afe probes again then. */
++	if (afe->custom_topologies && !afe->custom_topologies_registered) {
++		ret = q6core_register_topologies(afe->custom_topologies,
++						 afe->custom_topologies_size);
++		/* A duplicate is rejected too, so try the topology anyway. */
++		if (ret)
++			dev_warn(afe->dev, "custom topologies not registered: %d\n",
++				 ret);
++		afe->custom_topologies_registered = true;
++	}
++
++	/*
++	 * The ADSP rejects SET_TOPOLOGY (ADSP_EBADPARAM) on a port that has
++	 * not dropped its topology since it booted; a port stop drops it too.
++	 * Downstream deregisters before every set.
++	 */
++	ret = q6afe_port_set_param_v2(port, &cfg,
++				      AFE_PARAM_ID_DEREGISTER_TOPOLOGY,
++				      AFE_MODULE_AUDIO_DEV_INTERFACE, 0);
++	if (ret)
++		dev_warn(afe->dev, "topology not deregistered on port 0x%x: %d\n",
++			 port->id, ret);
++
++	ret = q6afe_port_set_param_v2(port, &cfg, AFE_PARAM_ID_SET_TOPOLOGY,
++				      AFE_MODULE_AUDIO_DEV_INTERFACE,
++				      sizeof(cfg));
++	if (ret) {
++		dev_err(afe->dev, "topology 0x%x not set on port 0x%x: %d\n",
++			port->topology, port->id, ret);
++		return;
++	}
++	port->active_topology = port->topology;
++}
++
+ /**
++ * q6afe_port_set_topology() - Set the topology a port starts with
++ *
++ * @port: AFE port
++ * @topology_id: topology id, or 0 for the ADSP default
++ */
++void q6afe_port_set_topology(struct q6afe_port *port, u32 topology_id)
++{
++	port->topology = topology_id;
++}
++EXPORT_SYMBOL_GPL(q6afe_port_set_topology);
++
++/**
++ * q6afe_port_get_topology() - Get the topology of a running port
++ *
++ * @port: AFE port
++ *
++ * Return: the topology id set at the last start, or 0 if the port is
++ * stopped or runs the ADSP default
++ */
++u32 q6afe_port_get_topology(struct q6afe_port *port)
++{
++	return port->active_topology;
++}
++EXPORT_SYMBOL_GPL(q6afe_port_get_topology);
++
++/**
+  * q6afe_port_start() - Start a afe port
+  *
+  * @port: Instance of port to start
+@@ -1839,6 +1930,9 @@
+ 	struct apr_pkt *pkt;
+ 	int pkt_size;
+ 
++	if (port->topology)
++		q6afe_port_send_topology(port);
++
+ 	ret  = q6afe_port_set_param_v2(port, &port->port_cfg, param_id,
+ 				       AFE_MODULE_AUDIO_DEV_INTERFACE,
+ 				       sizeof(port->port_cfg));
+@@ -2073,7 +2167,6 @@
+ }
+ EXPORT_SYMBOL(q6afe_vote_lpass_core_hw);
+ 
+-#ifdef CONFIG_DEBUG_FS
+ static struct q6afe_port *q6afe_find_port_by_id(struct q6afe *afe, u32 id)
+ {
+ 	struct q6afe_port *p;
+@@ -2088,6 +2181,24 @@
+ 	return NULL;
+ }
+ 
++/**
++ * q6afe_port_get_by_port_id() - Get a reference to a port by AFE port id
++ *
++ * @port_id: AFE port id, such as 0x1016 for QUINARY_MI2S_RX
++ *
++ * The port exists while a DAI holds it. Release it with q6afe_port_put().
++ *
++ * Return: the port, or NULL if no DAI holds it
++ */
++struct q6afe_port *q6afe_port_get_by_port_id(u16 port_id)
++{
++	struct q6afe *afe = READ_ONCE(g_afe);
++
++	return afe ? q6afe_find_port_by_id(afe, port_id) : NULL;
++}
++EXPORT_SYMBOL_GPL(q6afe_port_get_by_port_id);
++
++#ifdef CONFIG_DEBUG_FS
+ static char *q6afe_dbg_run(struct q6afe *afe, char *s)
+ {
+ 	char *cmd = strsep(&s, " "), *last;
+@@ -2235,6 +2346,11 @@
+ }
+ #endif
+ 
++static void q6afe_clear_global(void *data)
++{
++	WRITE_ONCE(g_afe, NULL);
++}
++
+ static int q6afe_probe(struct apr_device *adev)
+ {
+ 	struct q6afe *afe;
+@@ -2252,6 +2368,9 @@
+ 	afe->dev = dev;
+ 	INIT_LIST_HEAD(&afe->port_list);
+ 	spin_lock_init(&afe->port_list_lock);
++	afe->custom_topologies = of_get_property(dev->of_node,
++						 "qcom,custom-topologies",
++						 &afe->custom_topologies_size);
+ 
+ 	dev_set_drvdata(dev, afe);
+ 
+@@ -2259,6 +2378,11 @@
+ 	if (ret)
+ 		return ret;
+ 
++	WRITE_ONCE(g_afe, afe);
++	ret = devm_add_action_or_reset(dev, q6afe_clear_global, NULL);
++	if (ret)
++		return ret;
++
+ 	return devm_of_platform_populate(dev);
+ }
+ 
+--- a/sound/soc/qcom/qdsp6/q6afe.h
++++ b/sound/soc/qcom/qdsp6/q6afe.h
+@@ -254,6 +254,9 @@
+ 				u32 param_id, const void *data, size_t size);
+ int q6afe_port_get_module_param(struct q6afe_port *port, u32 module_id,
+ 				u32 param_id, void *data, size_t size);
++struct q6afe_port *q6afe_port_get_by_port_id(u16 port_id);
++void q6afe_port_set_topology(struct q6afe_port *port, u32 topology_id);
++u32 q6afe_port_get_topology(struct q6afe_port *port);
+ int q6afe_get_port_id(int index);
+ void q6afe_usb_port_prepare(struct q6afe_port *port,
+ 			    struct q6afe_usb_cfg *cfg);
+--- a/sound/soc/qcom/qdsp6/q6afe-dai.c
++++ b/sound/soc/qcom/qdsp6/q6afe-dai.c
+@@ -25,6 +25,7 @@
+ 	uint32_t invert_sync;
+ 	uint32_t data_delay;
+ 	uint32_t data_align;
++	uint32_t topology;
+ };
+ 
+ struct q6afe_dai_data {
+@@ -678,6 +679,7 @@
+ 		return -EINVAL;
+ 	}
+ 	dai_data->port[dai->id] = port;
++	q6afe_port_set_topology(port, dai_data->priv[dai->id].topology);
+ 
+ 	return 0;
+ }
+@@ -1040,6 +1042,9 @@
+ 			continue;
+ 		}
+ 
++		of_property_read_u32(node, "qcom,topology-id",
++				     &data->priv[id].topology);
++
+ 		switch (id) {
+ 		/* MI2S specific properties */
+ 		case SENARY_MI2S_RX ... SENARY_MI2S_TX:
