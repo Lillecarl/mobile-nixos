@@ -72,6 +72,7 @@ mobile-nixos.kernel-builder {
     ./0016-arm64-dts-qcom-sm6350-fp4-add-the-WCD9380-capture-path.patch
     ./0017-usb-typec-qcom-pmic-typec-log-tx_sig-at-debug-level.patch
     ./0018-ASoC-qcom-q6afe-keep-the-LPASS-core-HW-vote-handle.patch
+    ./0020-ASoC-qcom-sm8250-pin-the-codec-DMA-backends-to-S24_LE.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.

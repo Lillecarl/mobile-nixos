@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: ASoC: qcom: sm8250: pin the codec DMA backends to S24_LE
+
+The backend fixup sets rate and channels but not the format, so a
+codec DMA backend inherits the front end format. With S32_LE capture
+on the front end, the ADSP rejects the 32-bit port:
+
+  qcom-q6afe ...: AFE enable for port 0xb037 failed -22
+  q6afe-dai ...: ASoC error (-22): at snd_soc_dai_prepare() on TX_CODEC_DMA_TX_3
+
+Pin the codec DMA backends to S24_LE. The MI2S backends keep the front
+end format, which the Fairphone 4 speaker amplifiers need (S32_LE).
+
+Signed-off-by: Mobile NixOS
+---
+--- a/sound/soc/qcom/sm8250.c
++++ b/sound/soc/qcom/sm8250.c
+@@ -7,6 +7,7 @@
+ #include <sound/soc.h>
+ #include <sound/soc-dapm.h>
+ #include <sound/pcm.h>
++#include <sound/pcm_params.h>
+ #include <linux/soundwire/sdw.h>
+ #include <sound/jack.h>
+ #include <linux/input-event-codes.h>
+@@ -62,10 +63,23 @@
+ 					SNDRV_PCM_HW_PARAM_RATE);
+ 	struct snd_interval *channels = hw_param_interval(params,
+ 					SNDRV_PCM_HW_PARAM_CHANNELS);
++	struct snd_mask *fmt = hw_param_mask(params, SNDRV_PCM_HW_PARAM_FORMAT);
++	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+ 
+ 	rate->min = rate->max = 48000;
+ 	channels->min = channels->max = 2;
+ 
++	/*
++	 * A codec DMA port runs at 16 or 24 bits; the ADSP rejects a 32-bit
++	 * port. Without this the port inherits an S32_LE front end format.
++	 */
++	switch (cpu_dai->id) {
++	case WSA_CODEC_DMA_RX_0 ... RX_CODEC_DMA_RX_7:
++		snd_mask_none(fmt);
++		snd_mask_set_format(fmt, SNDRV_PCM_FORMAT_S24_LE);
++		break;
++	}
++
+ 	return 0;
+ }
+ 
