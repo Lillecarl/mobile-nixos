@@ -9,8 +9,7 @@ registers them. On Android the audio HAL does this from the ACDB.
 
 Add q6core_register_topologies(), which sends
 AVCS_CMD_REGISTER_TOPOLOGIES with the buffer in-band
-(mem_map_handle 0), and a "topo <hex>" command in the q6afe debugfs
-file to try a buffer from a shell.
+(mem_map_handle 0).
 
 Signed-off-by: Mobile NixOS
 ---
@@ -139,38 +138,3 @@ Signed-off-by: Mobile NixOS
 +int q6core_register_topologies(const void *data, size_t size);
  
  #endif /* __Q6CORE_H__ */
---- a/sound/soc/qcom/qdsp6/q6afe.c
-+++ b/sound/soc/qcom/qdsp6/q6afe.c
-@@ -2094,9 +2094,23 @@
- 	u32 port_id, module_id, param_id, size;
- 	struct q6afe_port *port;
- 	int ret;
-+
-+	if (cmd && s && !strcmp(cmd, "topo")) {
-+		size_t len = strlen(s) / 2;
-+		u8 *data __free(kfree) = kzalloc(len ?: 1, GFP_KERNEL);
- 
-+		if (!data)
-+			ret = -ENOMEM;
-+		else if (!len || strlen(s) % 2 || hex2bin(data, s, len))
-+			ret = -EINVAL;
-+		else
-+			ret = q6core_register_topologies(data, len);
-+		return ret ? kasprintf(GFP_KERNEL, "error %d\n", ret) :
-+			     kstrdup("ok\n", GFP_KERNEL);
-+	}
-+
- 	if (!cmd || !s)
--		return kstrdup("usage: get|set <port> <module> <param> <size|hex>\n",
-+		return kstrdup("usage: get|set <port> <module> <param> <size|hex>, or topo <hex>\n",
- 			       GFP_KERNEL);
- 	if (kstrtou32(strsep(&s, " "), 0, &port_id) || !s ||
- 	    kstrtou32(strsep(&s, " "), 0, &module_id) || !s ||
-@@ -2153,6 +2167,7 @@
-  * Write "get <port> <module> <param> <size>" or
-  * "set <port> <module> <param> <hex bytes>"; <port> is an AFE port id such
-  * as 0x1016 (QUINARY_MI2S_RX), and the port must belong to a probed DAI.
-+ * "topo <hex>" registers a custom topology buffer with the ADSP core.
-  * Read back "ok <n> <hex>", "ok" or "error <errno>".
-  */
- static ssize_t q6afe_dbg_param_write(struct file *file, const char __user *ubuf,

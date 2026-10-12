@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: misc: fastrpc: defer the compute-cb probe until the channel exists
+
+A compute-cb child can probe before its rpmsg parent has set the
+channel context. Returning -EINVAL there fails the probe for good:
+the session is lost for the boot and device_links_no_driver warns
+about the half-linked device. Defer instead, so the child probes
+again once the parent is ready.
+
+Signed-off-by: Mobile NixOS
+---
+--- a/drivers/misc/fastrpc.c
++++ b/drivers/misc/fastrpc.c
+@@ -2237,7 +2237,7 @@
+ 
+ 	cctx = dev_get_drvdata(dev->parent);
+ 	if (!cctx)
+-		return -EINVAL;
++		return -EPROBE_DEFER;
+ 
+ 	of_property_read_u32(dev->of_node, "qcom,nsessions", &sessions);
+ 

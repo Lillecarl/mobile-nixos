@@ -83,13 +83,16 @@ mobile-nixos.kernel-builder {
     ./0027-net-qrtr-smd-open-the-channel-after-the-endpoint-is-ready.patch
     ./0028-rpmsg-glink-set-up-the-endpoint-before-opening-the-channel.patch
     # Speaker amplifier DSP path, step by step (fp4-nixos todo/sound.md).
+    # The shell prober that lived in a q6afe debugfs file is gone; only
+    # the in-kernel parameter and topology paths remain.
     ./0029-ASoC-qcom-q6afe-read-and-write-module-parameters-on-a-port.patch
-    ./0030-ASoC-qcom-q6afe-add-a-debugfs-file-for-module-parameters.patch
     ./0031-ASoC-qcom-q6core-register-custom-topologies.patch
     ./0032-ASoC-qcom-q6afe-start-a-port-with-a-topology-from-DT.patch
     ./0033-ASoC-codecs-aw882xx-reach-the-DSP-module-through-q6afe.patch
     ./0034-arm64-dts-qcom-sm7225-fairphone-fp4-run-the-speaker-topology.patch
     ./0035-power-reset-reboot-mode-do-not-remove-another-driver-s-sysfs-device.patch
+    ./0036-drm-msm-dsi-allow-a-zero-DSI-10nm-PLL-divider-on-recalc.patch
+    ./0037-misc-fastrpc-defer-the-compute-cb-probe-until-the-channel-exists.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.

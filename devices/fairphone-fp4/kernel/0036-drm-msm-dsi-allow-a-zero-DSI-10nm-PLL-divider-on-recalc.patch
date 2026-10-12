@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: drm/msm/dsi: allow a zero DSI 10nm PLL divider on recalc
+
+The 10nm PLL bit and pixel dividers are ONE_BASED, so an
+unprogrammed CMN_CLK_CFG0 divider field reads back as divisor 0.
+After kexec the clock framework recalculates those dividers while
+reparenting the dispcc orphans, before the PHY has programmed
+them, and divider_recalc_rate() warns "Zero divisor and
+CLK_DIVIDER_ALLOW_ZERO not set" five times per boot. The rate it
+falls back to (the parent rate) is the only sensible value for an
+unprogrammed divider; declare that state valid instead of warning.
+
+Signed-off-by: Mobile NixOS
+---
+--- a/drivers/gpu/drm/msm/dsi/phy/dsi_phy_10nm.c
++++ b/drivers/gpu/drm/msm/dsi/phy/dsi_phy_10nm.c
+@@ -602,7 +602,8 @@
+ 	pll_bit = devm_clk_hw_register_divider_parent_hw(dev, clk_name,
+ 			pll_out_div, CLK_SET_RATE_PARENT,
+ 			pll_10nm->phy->base + REG_DSI_10nm_PHY_CMN_CLK_CFG0,
+-			0, 4, CLK_DIVIDER_ONE_BASED, &pll_10nm->postdiv_lock);
++			0, 4, CLK_DIVIDER_ONE_BASED | CLK_DIVIDER_ALLOW_ZERO,
++			&pll_10nm->postdiv_lock);
+ 	if (IS_ERR(pll_bit)) {
+ 		ret = PTR_ERR(pll_bit);
+ 		goto fail;
+@@ -658,7 +659,8 @@
+ 	/* PIX CLK DIV : DIV_CTRL_7_4*/
+ 	hw = devm_clk_hw_register_divider_parent_hw(dev, clk_name, pclk_mux,
+ 			0, pll_10nm->phy->base + REG_DSI_10nm_PHY_CMN_CLK_CFG0,
+-			4, 4, CLK_DIVIDER_ONE_BASED, &pll_10nm->postdiv_lock);
++			4, 4, CLK_DIVIDER_ONE_BASED | CLK_DIVIDER_ALLOW_ZERO,
++			&pll_10nm->postdiv_lock);
+ 	if (IS_ERR(hw)) {
+ 		ret = PTR_ERR(hw);
+ 		goto fail;

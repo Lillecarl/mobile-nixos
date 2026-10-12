@@ -22,7 +22,15 @@ Signed-off-by: Mobile NixOS
 ---
 --- a/sound/soc/qcom/qdsp6/q6afe.c
 +++ b/sound/soc/qcom/qdsp6/q6afe.c
-@@ -35,6 +35,9 @@
+@@ -3,6 +3,7 @@
+ // Copyright (c) 2018, Linaro Limited
+ 
+ #include <dt-bindings/sound/qcom,q6afe.h>
++#include <linux/hex.h>
+ #include <linux/slab.h>
+ #include <linux/kernel.h>
+ #include <linux/uaccess.h>
+@@ -33,6 +34,9 @@
  #define AFE_PORT_CMDRSP_GET_PARAM_V2	0x00010106
  #define AFE_PARAM_ID_HDMI_CONFIG	0x00010210
  #define AFE_MODULE_AUDIO_DEV_INTERFACE	0x0001020C
@@ -32,10 +40,10 @@ Signed-off-by: Mobile NixOS
  #define AFE_MODULE_TDM			0x0001028A
  
  #define AFE_PARAM_ID_CDC_SLIMBUS_SLAVE_CFG 0x00010235
-@@ -389,7 +392,17 @@
- 	struct dentry *debugfs;
- 	struct mutex dbg_lock;
- 	char *dbg_result;
+@@ -383,7 +387,17 @@
+ 	wait_queue_head_t wait;
+ 	struct list_head port_list;
+ 	spinlock_t port_list_lock;
 +	const void *custom_topologies;
 +	int custom_topologies_size;
 +	bool custom_topologies_registered;
@@ -50,7 +58,7 @@ Signed-off-by: Mobile NixOS
  
  struct afe_port_cmd_device_start {
  	u16 port_id;
-@@ -665,6 +678,9 @@
+@@ -659,6 +673,9 @@
  	/* Under afe->port_list_lock: the callback fills it, the getter takes it. */
  	struct afe_port_cmdrsp_get_param_v2 *get_rsp;
  	size_t get_rsp_size;
@@ -60,7 +68,7 @@ Signed-off-by: Mobile NixOS
  	int token;
  	int id;
  	int cfg_type;
-@@ -1478,6 +1494,7 @@
+@@ -1467,6 +1484,7 @@
  	ret = afe_apr_send_pkt(afe, pkt, port, AFE_PORT_CMD_DEVICE_STOP);
  	if (ret)
  		dev_err(afe->dev, "AFE close failed %d\n", ret);
@@ -68,7 +76,7 @@ Signed-off-by: Mobile NixOS
  
  	return ret;
  }
-@@ -1823,7 +1840,81 @@
+@@ -1812,7 +1830,81 @@
  		dma_cfg->active_channels_mask = (1 << cfg->num_channels) - 1;
  }
  EXPORT_SYMBOL_GPL(q6afe_cdc_dma_port_prepare);
@@ -120,7 +128,7 @@ Signed-off-by: Mobile NixOS
 +	port->active_topology = port->topology;
 +}
 +
- /**
++/**
 + * q6afe_port_set_topology() - Set the topology a port starts with
 + *
 + * @port: AFE port
@@ -132,7 +140,7 @@ Signed-off-by: Mobile NixOS
 +}
 +EXPORT_SYMBOL_GPL(q6afe_port_set_topology);
 +
-+/**
+ /**
 + * q6afe_port_get_topology() - Get the topology of a running port
 + *
 + * @port: AFE port
@@ -150,7 +158,7 @@ Signed-off-by: Mobile NixOS
   * q6afe_port_start() - Start a afe port
   *
   * @port: Instance of port to start
-@@ -1839,6 +1930,9 @@
+@@ -1828,6 +1920,9 @@
  	struct apr_pkt *pkt;
  	int pkt_size;
  
@@ -160,17 +168,24 @@ Signed-off-by: Mobile NixOS
  	ret  = q6afe_port_set_param_v2(port, &port->port_cfg, param_id,
  				       AFE_MODULE_AUDIO_DEV_INTERFACE,
  				       sizeof(port->port_cfg));
-@@ -2073,7 +2167,6 @@
+@@ -2058,11 +2153,49 @@
+ 	return ret;
  }
  EXPORT_SYMBOL(q6afe_vote_lpass_core_hw);
- 
--#ifdef CONFIG_DEBUG_FS
- static struct q6afe_port *q6afe_find_port_by_id(struct q6afe *afe, u32 id)
- {
- 	struct q6afe_port *p;
-@@ -2088,6 +2181,24 @@
- 	return NULL;
- }
++
++static struct q6afe_port *q6afe_find_port_by_id(struct q6afe *afe, u32 id)
++{
++	struct q6afe_port *p;
++
++	guard(spinlock_irqsave)(&afe->port_list_lock);
++	list_for_each_entry(p, &afe->port_list, node)
++		if (p->id == id) {
++			kref_get(&p->refcount);
++			return p;
++		}
++
++	return NULL;
++}
  
 +/**
 + * q6afe_port_get_by_port_id() - Get a reference to a port by AFE port id
@@ -189,14 +204,7 @@ Signed-off-by: Mobile NixOS
 +}
 +EXPORT_SYMBOL_GPL(q6afe_port_get_by_port_id);
 +
-+#ifdef CONFIG_DEBUG_FS
- static char *q6afe_dbg_run(struct q6afe *afe, char *s)
- {
- 	char *cmd = strsep(&s, " "), *last;
-@@ -2235,6 +2346,11 @@
- }
- #endif
- 
++
 +static void q6afe_clear_global(void *data)
 +{
 +	WRITE_ONCE(g_afe, NULL);
@@ -205,7 +213,12 @@ Signed-off-by: Mobile NixOS
  static int q6afe_probe(struct apr_device *adev)
  {
  	struct q6afe *afe;
-@@ -2252,6 +2368,9 @@
+ 	struct device *dev = &adev->dev;
++	int ret;
+ 
+ 	afe = devm_kzalloc(dev, sizeof(*afe), GFP_KERNEL);
+ 	if (!afe)
+@@ -2075,9 +2208,18 @@
  	afe->dev = dev;
  	INIT_LIST_HEAD(&afe->port_list);
  	spin_lock_init(&afe->port_list_lock);
@@ -215,10 +228,7 @@ Signed-off-by: Mobile NixOS
  
  	dev_set_drvdata(dev, afe);
  
-@@ -2259,6 +2378,11 @@
- 	if (ret)
- 		return ret;
- 
++
 +	WRITE_ONCE(g_afe, afe);
 +	ret = devm_add_action_or_reset(dev, q6afe_clear_global, NULL);
 +	if (ret)
