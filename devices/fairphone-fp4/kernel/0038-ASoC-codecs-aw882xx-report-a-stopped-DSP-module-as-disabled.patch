@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mobile NixOS
+Subject: ASoC: codecs: aw882xx: report a stopped DSP module as disabled
+
+Mixer reads and alsactl restores hit the module-enable controls
+while the AFE port is stopped. The DSP then has no module loaded,
+the read retries and fails, and every probe logs dsp_msg errors.
+A stopped port means the module is disabled: answer that without
+talking to the DSP, and treat a missing AFE port the same way.
+
+Signed-off-by: Mobile NixOS
+---
+--- a/sound/soc/codecs/aw882xx/awinic_dsp.c
++++ b/sound/soc/codecs/aw882xx/awinic_dsp.c
+@@ -486,21 +486,40 @@
+ 
+ static int aw_qcom_send_module_enable(void *buf, int type)
+ {
++	int ret;
++
++	/* A stopped port has no module to enable; alsactl restores the
++	 * controls while the port is idle and that must not fail. */
++	if (!aw_check_dsp_ready())
++		return 0;
+ 
+ 	if (type == AW_RX_MODULE)
+-		return aw_send_afe_rx_module_enable(buf, sizeof(int32_t));
++		ret = aw_send_afe_rx_module_enable(buf, sizeof(int32_t));
+ 	else
+-		return aw_send_afe_tx_module_enable(buf, sizeof(int32_t));
++		ret = aw_send_afe_tx_module_enable(buf, sizeof(int32_t));
++
++	/* No such AFE port (e.g. no QUINARY_MI2S_TX in the card). */
++	return ret == -ENODEV ? 0 : ret;
+ }
+ 
+ static int aw_qcom_get_module_enable(void *buf, int type)
+ {
+ 	int ret;
+ 
++	/* On a stopped port the module is disabled by definition. */
++	if (!aw_check_dsp_ready()) {
++		*(int32_t *)buf = 0;
++		return 0;
++	}
++
+ 	if (type == AW_RX_MODULE) {
+ 		ret = aw_qcom_read_data_from_dsp(INDEX_PARAMS_ID_RX_ENBALE,
+ 						buf, sizeof(int32_t), 0);
+ 		if (ret) {
++			if (ret == -ENODEV) {
++				*(int32_t *)buf = 0;
++				return 0;
++			}
+ 			pr_err("%s: read afe rx failed \n", __func__);
+ 			return ret;
+ 		}
+@@ -508,6 +527,10 @@
+ 		ret = aw_qcom_read_data_from_dsp(INDEX_PARAMS_ID_TX_ENABLE,
+ 						buf, sizeof(int32_t), 0);
+ 		if (ret) {
++			if (ret == -ENODEV) {
++				*(int32_t *)buf = 0;
++				return 0;
++			}
+ 			pr_err("%s: read afe tx failed \n", __func__);
+ 			return ret;
+ 		}
