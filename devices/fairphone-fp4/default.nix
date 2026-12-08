@@ -142,6 +142,7 @@
       # the UCM File reference and conf.d alias resolve.
       cp ${./ucm/fp4.conf} $out/share/alsa/ucm2/Fairphone/fp4/fp4.conf
       cp ${./ucm/HiFi.conf} $out/share/alsa/ucm2/Fairphone/fp4/HiFi.conf
+      cp ${./ucm/VoiceCall.conf} $out/share/alsa/ucm2/Fairphone/fp4/VoiceCall.conf
       ln -s ../../Fairphone/fp4/fp4.conf "$out/share/alsa/ucm2/conf.d/sm7225/Fairphone 4.conf"
     '')
   ];
