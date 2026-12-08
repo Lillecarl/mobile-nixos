@@ -94,6 +94,12 @@ mobile-nixos.kernel-builder {
     ./0036-drm-msm-dsi-allow-a-zero-DSI-10nm-PLL-divider-on-recalc.patch
     ./0037-misc-fastrpc-defer-the-compute-cb-probe-until-the-channel-exists.patch
     ./0038-ASoC-codecs-aw882xx-report-a-stopped-DSP-module-as-disabled.patch
+    # Call audio: sc7280-mainline/linux PR #35 (the FP5's q6voice drivers,
+    # merged 2026-09-18), without its FP5/kodiak DT, aw88261, defconfig and
+    # q6core topology commits; 0031 already registers the topologies, under
+    # the same function name.
+    ./0039-ASoC-qdsp6-q6voice-call-audio-from-sc7280-mainline.patch
+    ./0040-arm64-dts-qcom-sm6350-fp4-add-q6voice-nodes.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.
