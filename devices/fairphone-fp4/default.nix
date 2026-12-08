@@ -53,6 +53,14 @@
       PREEMPT_VOLUNTARY = no;
       PREEMPT = yes;
     })
+    # Mobile data: ModemManager links the modem's data through rmnet (mux
+    # id 1 on rmnet_ipa0); without it a bearer fails with -95. Nura's
+    # config leaves ETHERNET off, which hides RMNET's menu.
+    (helpers: with helpers; {
+      ETHERNET = yes;
+      NET_VENDOR_QUALCOMM = yes;
+      RMNET = module;
+    })
   ];
 
   mobile.boot.stage-1 = {
