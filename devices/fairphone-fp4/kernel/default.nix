@@ -100,6 +100,7 @@ mobile-nixos.kernel-builder {
     # the same function name.
     ./0039-ASoC-qdsp6-q6voice-call-audio-from-sc7280-mainline.patch
     ./0040-arm64-dts-qcom-sm6350-fp4-add-q6voice-nodes.patch
+    ./0041-arm64-dts-qcom-fp4-throttle-the-big-cores-on-the-skin-zone.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.

@@ -1,0 +1,50 @@
+From: Claude Opus 5.5
+Subject: [PATCH] arm64: dts: qcom: sm7225-fairphone-fp4: throttle the big cores on the skin zone
+
+sdm-skin-thermal had a passive trip with no cooling map, so nothing
+slowed before its 55 °C critical trip powered the phone off. Its
+sensor, msm_therm, sits on the board next to the SoC and reads far
+above the phone's back under load; the SoC zones guard the silicon.
+The big cores now slow from 50 °C, and the phone powers off at 70 °C.
+---
+--- a/arch/arm64/boot/dts/qcom/sm7225-fairphone-fp4.dts
++++ b/arch/arm64/boot/dts/qcom/sm7225-fairphone-fp4.dts
+@@ -319,19 +319,34 @@
+ 			polling-delay = <5000>;
+ 			thermal-sensors = <&msm_therm_sensor>;
+ 
++			/*
++			 * msm_therm sits on the board next to the SoC and runs
++			 * far hotter than the phone's back under load. The SoC
++			 * guards itself (cpu*-thermal: 95 °C passive, 115 °C
++			 * critical), so this zone only keeps the phone pleasant:
++			 * the big cores slow from 50 °C, and 70 °C powers off.
++			 */
+ 			trips {
+-				trip0 {
+-					temperature = <45000>;
+-					hysteresis = <0>;
++				sdm_skin_passive: trip0 {
++					temperature = <50000>;
++					hysteresis = <2000>;
+ 					type = "passive";
+ 				};
+ 
+ 				trip1 {
+-					temperature = <55000>;
++					temperature = <70000>;
+ 					hysteresis = <0>;
+ 					type = "critical";
+ 				};
+ 			};
++
++			cooling-maps {
++				map0 {
++					trip = <&sdm_skin_passive>;
++					cooling-device = <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
+ 		};
+ 
+ 		xo-thermal {
