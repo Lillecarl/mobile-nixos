@@ -101,6 +101,11 @@ mobile-nixos.kernel-builder {
     ./0039-ASoC-qdsp6-q6voice-call-audio-from-sc7280-mainline.patch
     ./0040-arm64-dts-qcom-sm6350-fp4-add-q6voice-nodes.patch
     ./0041-arm64-dts-qcom-fp4-throttle-the-big-cores-on-the-skin-zone.patch
+    # /dev/nciN hands the NFC controller to a userspace NCI stack, such as
+    # Android's libnfc-nci under Waydroid. 0043 stops the ST21NFCD going
+    # silent after a few raw open and close cycles.
+    ./0042-nfc-nci-add-a-raw-device-for-userspace-NCI-stacks.patch
+    ./0043-nfc-st-nci-keep-the-IRQ-unmasked-across-a-raw-power-cycle.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.

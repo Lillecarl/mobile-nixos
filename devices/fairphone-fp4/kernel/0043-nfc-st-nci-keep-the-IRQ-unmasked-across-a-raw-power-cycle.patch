@@ -1,0 +1,57 @@
+From: Claude Opus 5.5
+Subject: [PATCH] nfc: st-nci: keep the IRQ unmasked across a raw power cycle
+
+On the Fairphone 4's ST21NFCD, opening and closing the controller a few
+times leaves it silent: CORE_RESET gets no response, nfc_dev_up fails
+with "SE discovery failed", and only a driver rebind recovers it. While
+it is silent the IRQ line (TLMM gpio9) reads high and its count in
+/proc/interrupts does not move: the controller has a frame ready and the
+IRQ is masked.
+
+The raw part sends CORE_RESET_NTF after every reset pulse, and both
+pulses race the IRQ thread, which masks the IRQ whenever ndlc->powered is
+0. ndlc_close pulses reset and then drops powered, so the thread masks the
+IRQ and ndlc_close masks it a second time; enable_irq on the next open
+undoes one level. ndlc_open pulses reset inside enable(), which unmasks
+before ndlc_open sets powered, so the thread can mask it again.
+
+For the raw part, read and drop a frame that arrives while unpowered
+instead of masking, and make disable idempotent.
+
+Assisted-By: Claude Opus 5.5
+---
+ drivers/nfc/st-nci/i2c.c | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/drivers/nfc/st-nci/i2c.c b/drivers/nfc/st-nci/i2c.c
+--- a/drivers/nfc/st-nci/i2c.c
++++ b/drivers/nfc/st-nci/i2c.c
+@@ -99,6 +99,9 @@
+ {
+ 	struct st_nci_i2c_phy *phy = phy_id;
+
++	/* disable_irq_nosync nests, and enable undoes one level only. */
++	if (!phy->irq_active)
++		return;
+ 	disable_irq_nosync(phy->i2c_dev->irq);
+ 	phy->irq_active = false;
+ }
+@@ -252,6 +255,18 @@
+ 		return IRQ_HANDLED;
+
+ 	if (!phy->ndlc->powered) {
++		/*
++		 * The raw part sends CORE_RESET_NTF after each reset pulse, and
++		 * both pulses race this thread: ndlc_close's lands after powered
++		 * drops, and ndlc_open's when enable() unmasks before powered is
++		 * set. Masking here left the IRQ masked for the next open, with
++		 * the line held high by an unread frame. Drop the frame instead.
++		 */
++		if (phy->raw_nci) {
++			if (!st_nci_i2c_read(phy, &skb))
++				kfree_skb(skb);
++			return IRQ_HANDLED;
++		}
+ 		st_nci_i2c_disable(phy);
+ 		return IRQ_HANDLED;
+ 	}
