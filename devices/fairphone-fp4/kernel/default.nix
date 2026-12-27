@@ -106,6 +106,9 @@ mobile-nixos.kernel-builder {
     # silent after a few raw open and close cycles.
     ./0042-nfc-nci-add-a-raw-device-for-userspace-NCI-stacks.patch
     ./0043-nfc-st-nci-keep-the-IRQ-unmasked-across-a-raw-power-cycle.patch
+    # charge_behaviour on the charger: inhibit-charge stops charging the
+    # battery and keeps the phone on the charger, for a charge limit.
+    ./0044-power-supply-qcom_smbx-add-charge_behaviour-support.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.
