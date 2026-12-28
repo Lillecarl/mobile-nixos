@@ -1,0 +1,19 @@
+From: Claude Opus 5.5
+Subject: [PATCH] power: supply: qcom_qg: no error for capacity before the first average
+
+Capacity returns -ENODATA until the first average is ready, about a
+minute after boot. That is expected, not an error: fp4 logged "Failed to
+get current voltage: -61" 45 times in one boot. Log only other errors.
+---
+--- a/drivers/power/supply/qcom_qg.c
++++ b/drivers/power/supply/qcom_qg.c
+@@ -131,7 +131,8 @@
+ 	ret = qcom_qg_get_voltage(chip,
+ 				QG_S2_NORMAL_AVG_V_DATA0_REG, &voltage_now);
+ 	if (ret) {
+-		dev_err(chip->dev, "Failed to get current voltage: %d\n", ret);
++		if (ret != -ENODATA)
++			dev_err(chip->dev, "Failed to get current voltage: %d\n", ret);
+ 		return ret;
+ 	}
+ 

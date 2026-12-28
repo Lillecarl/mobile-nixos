@@ -117,6 +117,9 @@ mobile-nixos.kernel-builder {
     ./0048-power-supply-qcom_qg-report-no-data-before-the-first-average.patch
     # A rumble's magnitude sets the vibration's strength.
     ./0049-Input-aw8695-haptics-scale-the-drive-by-the-rumble-magnitude.patch
+    # The FP4's QG is the 10 A part: its current counts double per bit.
+    ./0050-power-supply-qcom_qg-scale-the-current-by-the-QG-subtype.patch
+    ./0051-power-supply-qcom_qg-no-error-for-capacity-before-the-first-average.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.

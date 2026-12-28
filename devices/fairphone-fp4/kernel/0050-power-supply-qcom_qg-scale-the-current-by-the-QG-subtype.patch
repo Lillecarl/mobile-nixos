@@ -1,0 +1,63 @@
+From: Claude Opus 5.5
+Subject: [PATCH] power: supply: qcom_qg: scale the current by the QG subtype
+
+The current ADC's LSB depends on the QG subtype. Downstream qpnp-qg uses
+152588 nA per bit for the 5 A part and 305176 nA for the others. Mainline
+always uses 152588. The FP4's PM7250B reads subtype 0x04 (10 A), so its
+current read half: 0.98 A while the charger's current register said
+1.95 A, at 5 V and 9 V.
+
+Read the subtype at probe and double the LSB for the 10 A part. Other
+subtypes keep the mainline value.
+---
+--- a/drivers/power/supply/qcom_qg.c
++++ b/drivers/power/supply/qcom_qg.c
+@@ -14,6 +14,10 @@
+ #include <linux/power_supply.h>
+ #include <linux/regmap.h>
+ 
++#define QG_PERPH_SUBTYPE_REG		0x05
++/* A QG whose current ADC spans 10 A counts twice as much per bit. */
++#define QG_ADC_IBAT_10A			0x04
++
+ /* BATT offsets */
+ #define QG_S2_NORMAL_AVG_V_DATA0_REG	0x80 /* 2-byte 0x80-0x81 */
+ #define QG_S2_NORMAL_AVG_I_DATA0_REG	0x82 /* 2-byte 0x82-0x83 */
+@@ -28,6 +32,8 @@
+ 	struct device *dev;
+ 	struct regmap *regmap;
+ 	unsigned int base;
++	/* nA per bit of the current ADC */
++	s64 ibat_lsb_na;
+ 
+ 	struct iio_channel *batt_therm_chan;
+ 
+@@ -80,7 +86,7 @@
+ 	}
+ 
+ 	temp = (s16)(readval[1] << 8 | readval[0]);
+-	*val = div_s64((s64)temp * 152588, 1000);
++	*val = div_s64((s64)temp * chip->ibat_lsb_na, 1000);
+ 
+ 	/*
+ 	 * PSY API expects charging batteries to report a positive current, which is inverted
+@@ -246,6 +252,7 @@
+ {
+ 	struct qcom_qg_chip *chip;
+ 	struct power_supply_config psy_cfg = {};
++	unsigned int subtype;
+ 	int ret;
+ 
+ 	chip = devm_kzalloc(&pdev->dev, sizeof(*chip), GFP_KERNEL);
+@@ -266,6 +273,11 @@
+ 		return dev_err_probe(chip->dev, ret,
+ 				     "Couldn't read base address\n");
+ 
++	ret = regmap_read(chip->regmap, chip->base + QG_PERPH_SUBTYPE_REG, &subtype);
++	if (ret < 0)
++		return dev_err_probe(chip->dev, ret, "Couldn't read the subtype\n");
++	chip->ibat_lsb_na = subtype == QG_ADC_IBAT_10A ? 305176 : 152588;
++
+ 	/* ADC for thermal channel */
+ 	chip->batt_therm_chan = devm_iio_channel_get(chip->dev, "batt-therm");
+ 	if (IS_ERR(chip->batt_therm_chan))
