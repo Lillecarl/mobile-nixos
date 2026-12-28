@@ -1,0 +1,69 @@
+From: Claude Opus 5.5
+Subject: [PATCH] power: supply: qcom_qg: report no data before the first average
+
+For about a minute after boot or kexec, the S2 average registers read
+full scale. current_avg then reads 5000003 uA (raw S16_MIN), and
+voltage_avg reads high enough that capacity says 100 %. Measured on fp4
+at 11 boots: the first reading at ~18 s always had both, also at 31 %.
+A charge limit in userspace stopped charging on that reading.
+
+Return -ENODATA for voltage_avg, current_avg and capacity until the
+average current holds a sample. Both averages come from one window, so
+the current's pattern stands for both.
+---
+--- a/drivers/power/supply/qcom_qg.c
++++ b/drivers/power/supply/qcom_qg.c
+@@ -37,12 +37,42 @@
+ 	struct power_supply_battery_info *batt_info;
+ };
+ 
++/*
++ * The S2 averages read full scale until their first window ends, about a
++ * minute after boot or kexec. The current reads S16_MIN then; the voltage
++ * reads high enough for 100 %. Both come from one window, so the current's
++ * pattern marks both as not ready.
++ */
++static int qcom_qg_avg_ready(struct qcom_qg_chip *chip, u8 offset)
++{
++	u8 readval[2];
++	int ret;
++
++	if (offset != QG_S2_NORMAL_AVG_V_DATA0_REG && offset != QG_S2_NORMAL_AVG_I_DATA0_REG)
++		return 0;
++
++	ret = regmap_bulk_read(chip->regmap, chip->base + QG_S2_NORMAL_AVG_I_DATA0_REG, readval, 2);
++	if (ret) {
++		dev_err(chip->dev, "Failed to read average current: %d\n", ret);
++		return ret;
++	}
++
++	if ((s16)(readval[1] << 8 | readval[0]) == S16_MIN)
++		return -ENODATA;
++
++	return 0;
++}
++
+ static int qcom_qg_get_current(struct qcom_qg_chip *chip, u8 offset, int *val)
+ {
+ 	s16 temp;
+ 	u8 readval[2];
+ 	int ret;
+ 
++	ret = qcom_qg_avg_ready(chip, offset);
++	if (ret)
++		return ret;
++
+ 	ret = regmap_bulk_read(chip->regmap, chip->base + offset, readval, 2);
+ 	if (ret) {
+ 		dev_err(chip->dev, "Failed to read current: %d\n", ret);
+@@ -66,6 +96,10 @@
+ 	int ret, temp;
+ 	u8 readval[2];
+ 
++	ret = qcom_qg_avg_ready(chip, offset);
++	if (ret)
++		return ret;
++
+ 	ret = regmap_bulk_read(chip->regmap, chip->base + offset, readval, 2);
+ 	if (ret) {
+ 		dev_err(chip->dev, "Failed to read voltage: %d\n", ret);

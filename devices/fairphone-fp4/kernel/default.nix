@@ -114,6 +114,7 @@ mobile-nixos.kernel-builder {
     # current, and a charge current userspace lowers when hot.
     ./0046-power-supply-qcom_smbx-follow-the-USB-PD-contract.patch
     ./0047-arm64-dts-qcom-sm7225-fairphone-fp4-charger-follows-the-Type-C-port.patch
+    ./0048-power-supply-qcom_qg-report-no-data-before-the-first-average.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.
