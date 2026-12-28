@@ -1,0 +1,33 @@
+From: Claude Opus 5.5
+Subject: [PATCH] arm64: dts: qcom: sm7225-fairphone-fp4: sink 9V over USB PD
+
+The sink advertised only 5V @ 2A, so a PD charger that offers 9V still
+gave the phone 10W. The PM7250B charger accepts 9V on USBIN: the
+bootloader leaves USBIN_ADAPTER_ALLOW_CFG at 0x07 (5V or 9-12V).
+Add 9V @ 1.5A, as the stock DT does. tcpm picks the source PDO with
+the most power that a sink PDO covers, so on a 9V charger it takes 9V
+and requests 1.5A (13.5W).
+---
+--- a/arch/arm64/boot/dts/qcom/sm7225-fairphone-fp4.dts
++++ b/arch/arm64/boot/dts/qcom/sm7225-fairphone-fp4.dts
+@@ -1284,16 +1284,14 @@
+ 					 PDO_FIXED_DATA_SWAP)>;
+ 
+ 		/*
+-		 * The sink should also support 9V @ 1.5A and 10V @ 1.5A but we
+-		 * need charger support first for this to make sense.
+-		 *
+-		 *   PDO_FIXED(9000, 1500, 0)
+-		 *   PDO_FIXED(10000, 1500, 0)
++		 * The PM7250B charger takes 9V on USBIN: the bootloader leaves
++		 * USBIN_ADAPTER_ALLOW_CFG at 5V or 9-12V.
+ 		 */
+ 		sink-pdos = <PDO_FIXED(5000, 2000,
+ 				       PDO_FIXED_DUAL_ROLE |
+ 				       PDO_FIXED_USB_COMM |
+-				       PDO_FIXED_DATA_SWAP)>;
++				       PDO_FIXED_DATA_SWAP)
++			     PDO_FIXED(9000, 1500, 0)>;
+ 
+ 		op-sink-microwatt = <2500000>;
+ 

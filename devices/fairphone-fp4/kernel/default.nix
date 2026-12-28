@@ -109,6 +109,7 @@ mobile-nixos.kernel-builder {
     # charge_behaviour on the charger: inhibit-charge stops charging the
     # battery and keeps the phone on the charger, for a charge limit.
     ./0044-power-supply-qcom_smbx-add-charge_behaviour-support.patch
+    ./0045-arm64-dts-qcom-sm7225-fairphone-fp4-sink-9V-over-USB-PD.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.
