@@ -1,0 +1,61 @@
+From: Claude Opus 5.5
+Subject: [PATCH] Input: aw8695-haptics - scale the drive by the rumble magnitude
+
+The driver took any non-zero rumble magnitude as full drive, so a
+weaker vibration was not possible. Write the magnitude to the chip's
+digital waveform gain (DATDBG, 0x39) before each start: 0xffff gives
+0x80, the gain the chip resets to and fp4 reads today, so full
+magnitude vibrates as before. A new magnitude while it vibrates starts
+the waveform again at the new gain.
+---
+--- a/drivers/input/misc/aw8695-haptics.c
++++ b/drivers/input/misc/aw8695-haptics.c
+@@ -133,6 +133,10 @@
+ #define AW8695_ANACTRL_LRA_SRC_MASK		GENMASK(5, 5)
+ #define AW8695_ANACTRL_LRA_SRC_REG		(1)
+ 
++/* Digital gain of the RAM waveform: 0x80 is the waveform as stored */
++#define AW8695_DATDBG				0x39
++#define AW8695_DATDBG_GAIN_FULL			0x80
++
+ /* Waveform Protect Level */
+ #define AW8695_PRLVL				0x3e
+ #define AW8695_PRLVL_PR_ENABLE			BIT(7)
+@@ -224,6 +228,8 @@
+ 	struct regmap *regmap;
+ 	struct gpio_desc *reset_gpio;
+ 	bool running;
++	/* The rumble magnitude asked for last, 1 to 0xffff */
++	u16 level;
+ 	struct work_struct play_work;
+ 	/* Parameters from devicetree */
+ 	u32 f0_preset;
+@@ -380,10 +386,12 @@
+ 	if (!level)
+ 		level = effect->u.rumble.weak_magnitude;
+ 
+-	if (haptics->running && level)
++	if (haptics->running && level == haptics->level)
+ 		return 0;
+ 
+ 	haptics->running = level;
++	if (level)
++		haptics->level = level;
+ 	schedule_work(&haptics->play_work);
+ 
+ 	return 0;
+@@ -442,6 +450,14 @@
+ 	if (err)
+ 		return err;
+ 
++	/* Scale the waveform by the magnitude: full magnitude plays it as stored */
++	err = regmap_write(haptics->regmap, AW8695_DATDBG,
++			   max(1U, DIV_ROUND_CLOSEST((u32)haptics->level *
++						     AW8695_DATDBG_GAIN_FULL,
++						     U16_MAX)));
++	if (err)
++		return err;
++
+ 	/* Configure for RAM mode */
+ 	err = aw8695_set_work_mode(haptics, AW8695_RAM_MODE);
+ 	if (err)
