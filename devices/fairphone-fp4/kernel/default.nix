@@ -110,6 +110,10 @@ mobile-nixos.kernel-builder {
     # battery and keeps the phone on the charger, for a charge limit.
     ./0044-power-supply-qcom_smbx-add-charge_behaviour-support.patch
     ./0045-arm64-dts-qcom-sm7225-fairphone-fp4-sink-9V-over-USB-PD.patch
+    # The charger follows the PD contract: adapter allowance, input
+    # current, and a charge current userspace lowers when hot.
+    ./0046-power-supply-qcom_smbx-follow-the-USB-PD-contract.patch
+    ./0047-arm64-dts-qcom-sm7225-fairphone-fp4-charger-follows-the-Type-C-port.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.

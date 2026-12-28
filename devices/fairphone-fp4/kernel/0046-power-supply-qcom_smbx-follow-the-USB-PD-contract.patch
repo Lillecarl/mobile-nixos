@@ -1,0 +1,209 @@
+From: Claude Opus 5.5
+Subject: [PATCH] power: supply: qcom_smbx: follow the USB PD contract
+
+The USBIN adapter allowance admits only the voltage range found at
+plug-in. A 9V PD contract therefore tripped USBIN over-voltage, and
+the charger took nothing from the charger. Follow the Type-C port's
+power supply instead: with a PD contract, allow any input voltage
+(CONTINUOUS, as downstream does for a PD range and for PPS) and set
+the input current limit to the contract's current. APSD no longer
+overrides that limit.
+
+Add a writable constant_charge_current, capped at the probe default
+of 1.95A, so userspace can lower the charge current when the battery
+is hot.
+---
+--- a/drivers/power/supply/qcom_smbx.c
++++ b/drivers/power/supply/qcom_smbx.c
+@@ -100,6 +100,10 @@
+ #define CMD_ICL_OVERRIDE				0x342
+ #define ICL_OVERRIDE_BIT				BIT(0)
+ 
++#define USBIN_ADAPTER_ALLOW_OVERRIDE			0x344
++#define ADAPTER_ALLOW_CONTINUOUS			BIT(3)
++#define ADAPTER_ALLOW_HW_DEFAULT			0
++
+ #define TYPE_C_CFG					0x358
+ #define APSD_START_ON_CC_BIT				BIT(7)
+ #define FACTORY_MODE_DETECTION_EN_BIT			BIT(5)
+@@ -202,6 +206,7 @@
+ #define CDP_CURRENT_UA					1500000
+ #define DCP_CURRENT_UA					1500000
+ #define CURRENT_MAX_UA					DCP_CURRENT_UA
++#define FAST_CHARGE_CURRENT_DEFAULT_UA			1950000
+ /* clang-format on */
+ 
+ enum charger_status {
+@@ -237,6 +242,7 @@
+  * @usb_in_i_chan:	USB_IN current measurement channel
+  * @usb_in_v_chan:	USB_IN voltage measurement channel
+  * @chg_psy:		Charger power supply instance
++ * @pd_current_ua:	Input current of the USB PD contract, 0 without one
+  */
+ struct smb_chip {
+ 	struct device *dev;
+@@ -256,6 +262,7 @@
+ 	struct iio_channel *usb_in_v_chan;
+ 
+ 	struct power_supply *chg_psy;
++	unsigned int pd_current_ua;
+ };
+ 
+ struct smb_match_data {
+@@ -278,6 +285,7 @@
+ 	POWER_SUPPLY_PROP_ONLINE,
+ 	POWER_SUPPLY_PROP_USB_TYPE,
+ 	POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR,
++	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
+ };
+ 
+ static bool smb_is_charging(struct smb_chip *chip)
+@@ -554,10 +562,97 @@
+ 		break;
+ 	}
+ 
++	/* A USB PD contract states the current; APSD only guesses it. */
++	if (chip->pd_current_ua)
++		current_ua = chip->pd_current_ua;
++
+ 	smb_set_current_limit(chip, current_ua);
+ 	power_supply_changed(chip->chg_psy);
+ }
+ 
++static int smb_get_fast_charge_current(struct smb_chip *chip, int *val)
++{
++	unsigned int raw;
++	int rc;
++
++	rc = regmap_read(chip->regmap, chip->base + FAST_CHARGE_CURRENT_CFG, &raw);
++	if (rc < 0)
++		return rc;
++
++	*val = raw * chip->current_step_size_ua;
++	return 0;
++}
++
++static int smb_set_fast_charge_current(struct smb_chip *chip, int val)
++{
++	if (val < 0 || val > FAST_CHARGE_CURRENT_DEFAULT_UA)
++		return -EINVAL;
++
++	return regmap_write(chip->regmap, chip->base + FAST_CHARGE_CURRENT_CFG,
++			    val / chip->current_step_size_ua);
++}
++
++static bool smb_usb_type_is_pd(int usb_type)
++{
++	switch (usb_type) {
++	case POWER_SUPPLY_USB_TYPE_PD:
++	case POWER_SUPPLY_USB_TYPE_PD_PPS:
++	case POWER_SUPPLY_USB_TYPE_PD_SPR_AVS:
++	case POWER_SUPPLY_USB_TYPE_PD_PPS_SPR_AVS:
++		return true;
++	default:
++		return false;
++	}
++}
++
++/*
++ * The USBIN adapter allowance only admits the voltage range found at
++ * plug-in, so a PD contract that raises VBUS trips USBIN over-voltage
++ * and the charger takes nothing. Downstream programs CONTINUOUS for a
++ * PD voltage range, which also covers the steps of a PPS contract.
++ * The continuous AICL threshold stays at its 4.0 V default, as
++ * downstream sets it for a range that starts at 5 V.
++ */
++static void smb_external_power_changed(struct power_supply *psy)
++{
++	struct smb_chip *chip = power_supply_get_drvdata(psy);
++	union power_supply_propval usb_type, contract_ua;
++	unsigned int allow = ADAPTER_ALLOW_HW_DEFAULT;
++	unsigned int pd_current_ua = 0;
++	int rc;
++
++	if (chip->gen != SMB5)
++		return;
++
++	rc = power_supply_get_property_from_supplier(psy, POWER_SUPPLY_PROP_USB_TYPE,
++						     &usb_type);
++	if (!rc && smb_usb_type_is_pd(usb_type.intval)) {
++		/* tcpm's current_now is the contract's operating current; current_max is the PPS APDO's limit. */
++		rc = power_supply_get_property_from_supplier(psy,
++							     POWER_SUPPLY_PROP_CURRENT_NOW,
++							     &contract_ua);
++		if (!rc && contract_ua.intval > 0) {
++			allow = ADAPTER_ALLOW_CONTINUOUS;
++			pd_current_ua = min_t(unsigned int, contract_ua.intval,
++					      chip->current_limit_max_ua);
++		}
++	}
++
++	rc = regmap_write(chip->regmap, chip->base + USBIN_ADAPTER_ALLOW_OVERRIDE, allow);
++	if (rc < 0) {
++		dev_err(chip->dev, "Couldn't write adapter allowance: %d\n", rc);
++		return;
++	}
++
++	if (pd_current_ua == chip->pd_current_ua)
++		return;
++
++	chip->pd_current_ua = pd_current_ua;
++	if (pd_current_ua)
++		smb_set_current_limit(chip, pd_current_ua);
++	dev_dbg(chip->dev, "USB PD input current %u uA\n", pd_current_ua);
++}
++
+ static int smb_get_iio_chan(struct smb_chip *chip, struct iio_channel *chan,
+ 			     int *val)
+ {
+@@ -719,6 +814,8 @@
+ 		return smb_apsd_get_charger_type(chip, &val->intval);
+ 	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
+ 		return smb_get_prop_charge_behaviour(chip, &val->intval);
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
++		return smb_get_fast_charge_current(chip, &val->intval);
+ 	default:
+ 		dev_err(chip->dev, "invalid property: %d\n", psp);
+ 		return -EINVAL;
+@@ -785,6 +882,8 @@
+ 		return smb_set_current_limit(chip, val->intval);
+ 	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
+ 		return smb_set_charge_behaviour(chip, val->intval);
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
++		return smb_set_fast_charge_current(chip, val->intval);
+ 	default:
+ 		dev_err(chip->dev, "No setter for property: %d\n", psp);
+ 		return -EINVAL;
+@@ -798,6 +897,7 @@
+ 	case POWER_SUPPLY_PROP_STATUS:
+ 	case POWER_SUPPLY_PROP_CURRENT_MAX:
+ 	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
+ 		return 1;
+ 	default:
+ 		return 0;
+@@ -868,6 +968,7 @@
+ 	.get_property = smb_get_property,
+ 	.set_property = smb_set_property,
+ 	.property_is_writeable = smb_property_is_writable,
++	.external_power_changed = smb_external_power_changed,
+ };
+ 
+ /* Init sequence derived from vendor downstream driver */
+@@ -1238,7 +1339,7 @@
+ 	 * reporting.
+ 	 */
+ 	rc = regmap_write(chip->regmap, chip->base + FAST_CHARGE_CURRENT_CFG,
+-			  1950000 / chip->current_step_size_ua);
++			  FAST_CHARGE_CURRENT_DEFAULT_UA / chip->current_step_size_ua);
+ 	if (rc < 0)
+ 		return dev_err_probe(chip->dev, rc,
+ 				     "Couldn't write fast charge current cfg");
+@@ -1250,6 +1351,7 @@
+ 				     "Couldn't write fast AICL rerun time");
+ 
+ 	/* Initialise charger state */
++	smb_external_power_changed(chip->chg_psy);
+ 	schedule_delayed_work(&chip->status_change_work, 0);
+ 
+ 	return 0;
