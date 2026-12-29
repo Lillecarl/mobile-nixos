@@ -127,6 +127,8 @@ mobile-nixos.kernel-builder {
     ./0054-power-supply-qcom_smbx-report-charger-state-changes-on-PM7250B.patch
     # VBUS read through the ADC's 1/16 channel, not scaled again.
     ./0055-power-supply-qcom_smbx-do-not-scale-VBUS-twice-on-SMB5.patch
+    # A cached cluster state of 2 read back as 1: AOSS sleep never ran.
+    ./0056-pmdomain-governor-cache-the-state-index-as-an-index.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.

@@ -1,0 +1,30 @@
+From: Claude Opus 5.5
+Subject: [PATCH] pmdomain: governor: cache the state index as an index
+
+_default_power_down_ok() caches the state it picked in
+gd->cached_power_down_state_idx and restores it while no latency
+constraint changed. The field is a bool, so a cached index of 2 or more
+reads back as 1.
+
+After the first decision the cached path serves every call, so a
+domain with three or more states never enters a state deeper than
+index 1. On SM6350 (Fairphone 4) the CPU cluster domain has three
+states, and cluster_aoss_sleep (index 2) had Usage 0 since boot. With
+it, CX, AOSS and DDR never sleep.
+
+Measured with a kprobe on _default_power_down_ok: state_count 3,
+max_off_time_changed 0, cached index 1 on every call.
+
+Store the index in an unsigned int, the type of genpd->state_idx.
+---
+--- a/include/linux/pm_domain.h
++++ b/include/linux/pm_domain.h
+@@ -171,7 +171,7 @@
+ 	ktime_t last_enter;
+ 	bool reflect_residency;
+ 	bool cached_power_down_ok;
+-	bool cached_power_down_state_idx;
++	unsigned int cached_power_down_state_idx;
+ };
+
+ struct genpd_power_state {
