@@ -1,0 +1,30 @@
+From: Claude Opus 5.5
+Subject: [PATCH] power: supply: qcom_smbx: encode the float voltage for SMB5
+
+Probe writes FLOAT_VOLTAGE_CFG with the SMB2 encoding, 3.4875 V plus
+7.5 mV per step, on every chip. SMB5 counts from 3.6 V in 10 mV steps,
+up to 4.79 V (downstream qpnp-smb5.c, the pm8150b params that pm7250b
+uses). On the FP4's PM7250B the cell's 4.4 V became step 122, which is
+past the 4.79 V maximum: only software stopped the charge short of it.
+
+Use the SMB5 encoding on SMB5 chips; SMB2 keeps its own.
+---
+--- a/drivers/power/supply/qcom_smbx.c
++++ b/drivers/power/supply/qcom_smbx.c
+@@ -1299,7 +1299,15 @@
+ 		return dev_err_probe(chip->dev, rc,
+ 				     "Failed to init status change work\n");
+ 
+-	rc = (chip->batt_info->voltage_max_design_uv - 3487500) / 7500 + 1;
++	/*
++	 * SMB2 counts the float voltage from 3.4875 V in 7.5 mV steps; SMB5
++	 * from 3.6 V in 10 mV steps, up to 4.79 V (qpnp-smb5.c, pm8150b and
++	 * pm7250b params). The SMB2 encoding on SMB5 asks 4.4 V for 4.82 V.
++	 */
++	if (chip->gen == SMB5)
++		rc = (chip->batt_info->voltage_max_design_uv - 3600000) / 10000;
++	else
++		rc = (chip->batt_info->voltage_max_design_uv - 3487500) / 7500 + 1;
+ 	rc = regmap_update_bits(chip->regmap, chip->base + FLOAT_VOLTAGE_CFG,
+ 				FLOAT_VOLTAGE_SETTING_MASK, rc);
+ 	if (rc < 0)

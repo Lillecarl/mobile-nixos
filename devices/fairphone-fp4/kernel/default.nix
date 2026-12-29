@@ -120,6 +120,8 @@ mobile-nixos.kernel-builder {
     # The FP4's QG is the 10 A part: its current counts double per bit.
     ./0050-power-supply-qcom_qg-scale-the-current-by-the-QG-subtype.patch
     ./0051-power-supply-qcom_qg-no-error-for-capacity-before-the-first-average.patch
+    # The float voltage in SMB5's own steps: the SMB2 steps asked 4.82 V.
+    ./0052-power-supply-qcom_smbx-SMB5-float-voltage-encoding.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.
