@@ -1,0 +1,127 @@
+From: Claude Opus 5.5
+Subject: [PATCH] power: supply: qcom_smbx: expose the float voltage
+
+The driver writes FLOAT_VOLTAGE_CFG once at probe, from the battery's
+design voltage, and userspace cannot read or lower it. A battery kept
+for long life wants a lower float voltage, for example 4.35 V on the
+FP4's 4.4 V cell.
+
+Expose it as constant_charge_voltage, read and write, and the design
+voltage as constant_charge_voltage_max. A write above the design
+voltage, or below the lowest step, is refused. Probe uses the same
+setter.
+---
+--- a/drivers/power/supply/qcom_smbx.c
++++ b/drivers/power/supply/qcom_smbx.c
+@@ -286,6 +286,8 @@
+ 	POWER_SUPPLY_PROP_USB_TYPE,
+ 	POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR,
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
++	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE,
++	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX,
+ };
+ 
+ static bool smb_is_charging(struct smb_chip *chip)
+@@ -592,6 +594,52 @@
+ 			    val / chip->current_step_size_ua);
+ }
+ 
++/*
++ * SMB2 counts the float voltage from 3.4875 V in 7.5 mV steps; SMB5
++ * from 3.6 V in 10 mV steps, up to 4.79 V (qpnp-smb5.c, pm8150b and
++ * pm7250b params). The SMB2 encoding on SMB5 asks 4.4 V for 4.82 V.
++ */
++static unsigned int smb_float_voltage_raw(struct smb_chip *chip, int uv)
++{
++	if (chip->gen == SMB5)
++		return (uv - 3600000) / 10000;
++	return (uv - 3487500) / 7500 + 1;
++}
++
++static int smb_float_voltage_uv(struct smb_chip *chip, unsigned int raw)
++{
++	if (chip->gen == SMB5)
++		return 3600000 + raw * 10000;
++	return 3487500 + ((int)raw - 1) * 7500;
++}
++
++static int smb_get_float_voltage(struct smb_chip *chip, int *val)
++{
++	unsigned int raw;
++	int rc;
++
++	rc = regmap_read(chip->regmap, chip->base + FLOAT_VOLTAGE_CFG, &raw);
++	if (rc < 0)
++		return rc;
++
++	*val = smb_float_voltage_uv(chip, raw & FLOAT_VOLTAGE_SETTING_MASK);
++	return 0;
++}
++
++/* The battery's design voltage is the ceiling: userspace may only lower it. */
++static int smb_set_float_voltage(struct smb_chip *chip, int uv)
++{
++	if (!chip->batt_info)
++		return -ENODATA;
++	if (uv < smb_float_voltage_uv(chip, 0) ||
++	    uv > chip->batt_info->voltage_max_design_uv)
++		return -EINVAL;
++
++	return regmap_update_bits(chip->regmap, chip->base + FLOAT_VOLTAGE_CFG,
++				  FLOAT_VOLTAGE_SETTING_MASK,
++				  smb_float_voltage_raw(chip, uv));
++}
++
+ static bool smb_usb_type_is_pd(int usb_type)
+ {
+ 	switch (usb_type) {
+@@ -816,6 +864,13 @@
+ 		return smb_get_prop_charge_behaviour(chip, &val->intval);
+ 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
+ 		return smb_get_fast_charge_current(chip, &val->intval);
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
++		return smb_get_float_voltage(chip, &val->intval);
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX:
++		if (!chip->batt_info)
++			return -ENODATA;
++		val->intval = chip->batt_info->voltage_max_design_uv;
++		return 0;
+ 	default:
+ 		dev_err(chip->dev, "invalid property: %d\n", psp);
+ 		return -EINVAL;
+@@ -884,6 +939,8 @@
+ 		return smb_set_charge_behaviour(chip, val->intval);
+ 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
+ 		return smb_set_fast_charge_current(chip, val->intval);
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
++		return smb_set_float_voltage(chip, val->intval);
+ 	default:
+ 		dev_err(chip->dev, "No setter for property: %d\n", psp);
+ 		return -EINVAL;
+@@ -898,6 +955,7 @@
+ 	case POWER_SUPPLY_PROP_CURRENT_MAX:
+ 	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
+ 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
+ 		return 1;
+ 	default:
+ 		return 0;
+@@ -1299,17 +1357,7 @@
+ 		return dev_err_probe(chip->dev, rc,
+ 				     "Failed to init status change work\n");
+ 
+-	/*
+-	 * SMB2 counts the float voltage from 3.4875 V in 7.5 mV steps; SMB5
+-	 * from 3.6 V in 10 mV steps, up to 4.79 V (qpnp-smb5.c, pm8150b and
+-	 * pm7250b params). The SMB2 encoding on SMB5 asks 4.4 V for 4.82 V.
+-	 */
+-	if (chip->gen == SMB5)
+-		rc = (chip->batt_info->voltage_max_design_uv - 3600000) / 10000;
+-	else
+-		rc = (chip->batt_info->voltage_max_design_uv - 3487500) / 7500 + 1;
+-	rc = regmap_update_bits(chip->regmap, chip->base + FLOAT_VOLTAGE_CFG,
+-				FLOAT_VOLTAGE_SETTING_MASK, rc);
++	rc = smb_set_float_voltage(chip, chip->batt_info->voltage_max_design_uv);
+ 	if (rc < 0)
+ 		return dev_err_probe(chip->dev, rc, "Couldn't set vbat max\n");
+ 
