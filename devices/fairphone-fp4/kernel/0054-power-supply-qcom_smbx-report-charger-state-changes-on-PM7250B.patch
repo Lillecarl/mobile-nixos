@@ -1,0 +1,91 @@
+From: Claude Opus 5.5
+Subject: [PATCH] power: supply: qcom_smbx: report charger state changes on PM7250B
+
+The driver handles no chg-state-change interrupt, so a status change
+(Charging to Not charging, for example) sends no uevent. On the FP4,
+21 of 43 status changes in one boot came with no uevent.
+
+Allow the interrupt in the binding, handle it as an optional interrupt
+in the driver, and describe it for PM7250B: SPMI peripheral 0x10, bit 1,
+as the downstream pm7250b.dtsi names it. The upstream series for PM660
+and PMI8998 (Fabricio Akio, applied upstream) does the same for those
+chips.
+---
+--- a/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml
++++ b/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml
+@@ -21,14 +21,17 @@
+     maxItems: 1
+ 
+   interrupts:
+-    maxItems: 4
++    minItems: 4
++    maxItems: 5
+ 
+   interrupt-names:
++    minItems: 4
+     items:
+       - const: usb-plugin
+       - const: bat-ov
+       - const: wdog-bark
+       - const: usbin-icl-change
++      - const: chg-state-change
+ 
+   io-channels:
+     items:
+--- a/arch/arm64/boot/dts/qcom/pm7250b.dtsi
++++ b/arch/arm64/boot/dts/qcom/pm7250b.dtsi
+@@ -56,11 +56,13 @@
+ 			interrupts = <PM7250B_SID 0x13 0x4 IRQ_TYPE_EDGE_BOTH>,
+ 				     <PM7250B_SID 0x12 0x2 IRQ_TYPE_EDGE_BOTH>,
+ 				     <PM7250B_SID 0x16 0x1 IRQ_TYPE_EDGE_RISING>,
+-				     <PM7250B_SID 0x13 0x7 IRQ_TYPE_EDGE_RISING>;
++				     <PM7250B_SID 0x13 0x7 IRQ_TYPE_EDGE_RISING>,
++				     <PM7250B_SID 0x10 0x1 IRQ_TYPE_EDGE_RISING>;
+ 			interrupt-names = "usb-plugin",
+ 					  "bat-ov",
+ 					  "wdog-bark",
+-					  "usbin-icl-change";
++					  "usbin-icl-change",
++					  "chg-state-change";
+ 			io-channels = <&pm7250b_adc ADC5_USB_IN_I>,
+ 				      <&pm7250b_adc ADC5_USB_IN_V_16>;
+ 			io-channel-names = "usbin_i",
+--- a/drivers/power/supply/qcom_smbx.c
++++ b/drivers/power/supply/qcom_smbx.c
+@@ -996,6 +996,15 @@
+ 	return IRQ_HANDLED;
+ }
+ 
++static irqreturn_t smb_handle_chg_state_change(int irq, void *data)
++{
++	struct smb_chip *chip = data;
++
++	power_supply_changed(chip->chg_psy);
++
++	return IRQ_HANDLED;
++}
++
+ static irqreturn_t smb_handle_wdog_bark(int irq, void *data)
+ {
+ 	struct smb_chip *chip = data;
+@@ -1378,6 +1387,20 @@
+ 	if (rc < 0)
+ 		return rc;
+ 
++	/* Older device trees lack it: the status then changes unannounced. */
++	irq = platform_get_irq_byname_optional(pdev, "chg-state-change");
++	if (irq > 0) {
++		rc = devm_request_threaded_irq(chip->dev, irq, NULL,
++					       smb_handle_chg_state_change,
++					       IRQF_ONESHOT, "chg-state-change",
++					       chip);
++		if (rc < 0)
++			return dev_err_probe(chip->dev, rc,
++					     "Couldn't request irq chg-state-change\n");
++	} else if (irq != -ENXIO) {
++		return irq;
++	}
++
+ 	devm_device_init_wakeup(chip->dev);
+ 
+ 	rc = devm_pm_set_wake_irq(chip->dev, chip->cable_irq);

@@ -123,6 +123,8 @@ mobile-nixos.kernel-builder {
     # The float voltage in SMB5's own steps: the SMB2 steps asked 4.82 V.
     ./0052-power-supply-qcom_smbx-SMB5-float-voltage-encoding.patch
     ./0053-power-supply-qcom_smbx-writable-float-voltage.patch
+    # A status change sends a uevent.
+    ./0054-power-supply-qcom_smbx-report-charger-state-changes-on-PM7250B.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.
