@@ -129,6 +129,8 @@ mobile-nixos.kernel-builder {
     ./0055-power-supply-qcom_smbx-do-not-scale-VBUS-twice-on-SMB5.patch
     # A cached cluster state of 2 read back as 1: AOSS sleep never ran.
     ./0056-pmdomain-governor-cache-the-state-index-as-an-index.patch
+    # Ship mode for storage: armed by a charger attribute, set at power-off.
+    ./0057-power-supply-qcom_smbx-arm-ship-mode-for-the-next-power-off.patch
   ];
 
   # Nura builds this fork with LLVM=1; Mobile NixOS builds with GCC.

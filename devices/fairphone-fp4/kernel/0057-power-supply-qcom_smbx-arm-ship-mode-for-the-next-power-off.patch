@@ -1,0 +1,110 @@
+From: Claude Opus 5.5
+Subject: [PATCH] power: supply: qcom_smbx: arm ship mode for the next power-off
+
+Ship mode disconnects the battery from the board until a charger is
+plugged in, so a stored phone does not drain its battery to damage.
+SMB5 has it at the battery interface's 0x40 (SHIP_MODE_REG in the
+downstream qpnp-smb5), and stock sets it only on request.
+
+Add an arm_ship_mode attribute on SMB5 chargers, as ltc4162-l has: 1
+arms ship mode, and shutdown sets the bit only when the system powers
+off. A reboot or a kexec keeps the battery.
+---
+--- a/drivers/power/supply/qcom_smbx.c
++++ b/drivers/power/supply/qcom_smbx.c
+@@ -48,6 +48,10 @@
+ #define SMB5_BAT_TEMP_STATUS_TOO_HOT_BIT		BIT(3)
+ #define SMB5_BAT_TEMP_STATUS_TOO_COLD_BIT		BIT(2)
+ 
++/* SMB5 only: the battery interface's ship mode, as qpnp-smb5 SHIP_MODE_REG. */
++#define SMB5_SHIP_MODE					0x240
++#define SMB5_SHIP_MODE_EN_BIT				BIT(0)
++
+ #define CHARGING_ENABLE_CMD				0x42
+ #define CHARGING_ENABLE_CMD_BIT				BIT(0)
+ 
+@@ -263,6 +267,7 @@
+ 
+ 	struct power_supply *chg_psy;
+ 	unsigned int pd_current_ua;
++	bool ship_mode_armed;
+ };
+ 
+ struct smb_match_data {
+@@ -1281,6 +1286,42 @@
+ 	return 0;
+ }
+ 
++/*
++ * Ship mode disconnects the battery from the board until a charger is
++ * plugged in, for storage. Writing 1 arms it for the next power-off; the
++ * register is set in shutdown only, so a running phone never loses power.
++ */
++static ssize_t arm_ship_mode_show(struct device *dev,
++				  struct device_attribute *attr, char *buf)
++{
++	struct smb_chip *chip = power_supply_get_drvdata(to_power_supply(dev));
++
++	return sysfs_emit(buf, "%d\n", chip->ship_mode_armed);
++}
++
++static ssize_t arm_ship_mode_store(struct device *dev,
++				   struct device_attribute *attr,
++				   const char *buf, size_t count)
++{
++	struct smb_chip *chip = power_supply_get_drvdata(to_power_supply(dev));
++	bool arm;
++	int rc;
++
++	rc = kstrtobool(buf, &arm);
++	if (rc)
++		return rc;
++
++	chip->ship_mode_armed = arm;
++	return count;
++}
++static DEVICE_ATTR_RW(arm_ship_mode);
++
++static struct attribute *smb5_attrs[] = {
++	&dev_attr_arm_ship_mode.attr,
++	NULL,
++};
++ATTRIBUTE_GROUPS(smb5);
++
+ static int smb_probe(struct platform_device *pdev)
+ {
+ 	struct power_supply_config supply_config = {};
+@@ -1331,6 +1372,8 @@
+ 
+ 	supply_config.drv_data = chip;
+ 	supply_config.fwnode = dev_fwnode(&pdev->dev);
++	if (chip->gen == SMB5)
++		supply_config.attr_grp = smb5_groups;
+ 
+ 	desc = devm_kzalloc(chip->dev, sizeof(smb_psy_desc), GFP_KERNEL);
+ 	if (!desc)
+@@ -1440,8 +1483,24 @@
+ };
+ MODULE_DEVICE_TABLE(of, smb_match_id_table);
+ 
++/* A reboot, a kexec included, keeps the battery: only a power-off ships. */
++static void smb_shutdown(struct platform_device *pdev)
++{
++	struct smb_chip *chip = platform_get_drvdata(pdev);
++	int rc;
++
++	if (!chip || !chip->ship_mode_armed || system_state != SYSTEM_POWER_OFF)
++		return;
++
++	rc = regmap_update_bits(chip->regmap, chip->base + SMB5_SHIP_MODE,
++				SMB5_SHIP_MODE_EN_BIT, SMB5_SHIP_MODE_EN_BIT);
++	if (rc < 0)
++		dev_err(chip->dev, "Couldn't enter ship mode: %d\n", rc);
++}
++
+ static struct platform_driver qcom_spmi_smb = {
+ 	.probe = smb_probe,
++	.shutdown = smb_shutdown,
+ 	.driver = {
+ 		.name = "qcom-smbx-charger",
+ 		.of_match_table = smb_match_id_table,
